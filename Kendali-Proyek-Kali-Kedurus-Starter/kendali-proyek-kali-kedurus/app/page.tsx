@@ -10,6 +10,13 @@ import {
 
 type Section = "Dashboard" | "Laporan kendala" | "Laporan mingguan" | "Realisasi fisik" | "Prognosis keuangan" | "Rekapitulasi & riwayat" | "Master data" | "Manajemen pengguna";
 type Issue = { id: number; title: string; segment: string; priority: string; status: string; date: string };
+type Segment = {
+  id: string;
+  name: string;
+  weight: number | null;
+  contract_volume: number | null;
+  unit: string | null;
+};
 
 const initialIssues: Issue[] = [
   { id: 1, title: "Akses alat berat pada area pekerjaan", segment: "Segmen 02", priority: "Tinggi", status: "Belum ditindaklanjuti", date: "14 Des 2026" },
@@ -38,9 +45,106 @@ export default function Home() {
   const [newPriority, setNewPriority] = useState("Sedang");
   const [notice, setNotice] = useState("");
   const [progress, setProgress] = useState(42.5);
+const [segments, setSegments] = useState<Segment[]>([]);
+const [loadingSegments, setLoadingSegments] = useState(true);
+const [editingSegmentId, setEditingSegmentId] = useState<string | null>(null);
 
+const [segmentName, setSegmentName] = useState("");
+const [segmentWeight, setSegmentWeight] = useState("0");
+const [segmentVolume, setSegmentVolume] = useState("");
+const [segmentUnit, setSegmentUnit] = useState("");
   const filteredIssues = useMemo(() => issues.filter(i => `${i.title} ${i.segment} ${i.status}`.toLowerCase().includes(filter.toLowerCase())), [issues, filter]);
+async function loadSegments() {
+  setLoadingSegments(true);
 
+  const { data, error } = await supabase
+    .from("segments")
+    .select("id, name, weight, contract_volume, unit")
+    .order("name", { ascending: true });
+
+  if (error) {
+    setNotice("Gagal membaca segmen: " + error.message);
+  } else {
+    setSegments(data ?? []);
+  }
+
+  setLoadingSegments(false);
+}
+
+useEffect(() => {
+ async function saveSegment(e: React.FormEvent<HTMLFormElement>) {
+  e.preventDefault();
+
+  if (!segmentName.trim()) {
+    setNotice("Nama segmen wajib diisi.");
+    return;
+  }
+
+  const payload = {
+    name: segmentName.trim(),
+    weight: Number(segmentWeight) || 0,
+    contract_volume: segmentVolume.trim()
+      ? Number(segmentVolume)
+      : null,
+    unit: segmentUnit.trim() || null,
+  };
+
+  const { error } = editingSegmentId
+    ? await supabase
+        .from("segments")
+        .update(payload)
+        .eq("id", editingSegmentId)
+    : await supabase
+        .from("segments")
+        .insert(payload);
+
+  if (error) {
+    setNotice("Gagal menyimpan: " + error.message);
+    return;
+  }
+
+  setNotice("Data segmen berhasil disimpan.");
+  resetSegmentForm();
+  await loadSegments();
+}
+
+function editSegment(segment: Segment) {
+  setEditingSegmentId(segment.id);
+  setSegmentName(segment.name);
+  setSegmentWeight(String(segment.weight ?? 0));
+  setSegmentVolume(
+    segment.contract_volume == null
+      ? ""
+      : String(segment.contract_volume)
+  );
+  setSegmentUnit(segment.unit ?? "");
+}
+
+function resetSegmentForm() {
+  setEditingSegmentId(null);
+  setSegmentName("");
+  setSegmentWeight("0");
+  setSegmentVolume("");
+  setSegmentUnit("");
+}
+
+async function deleteSegment(id: string) {
+  if (!window.confirm("Yakin ingin menghapus segmen ini?")) return;
+
+  const { error } = await supabase
+    .from("segments")
+    .delete()
+    .eq("id", id);
+
+  if (error) {
+    setNotice("Gagal menghapus: " + error.message);
+    return;
+  }
+
+  setNotice("Segmen berhasil dihapus.");
+  await loadSegments();
+}
+ 
   function addIssue(e: React.FormEvent) {
     e.preventDefault();
     if (!newTitle.trim()) return;
@@ -142,7 +246,142 @@ export default function Home() {
           {section === "Rekapitulasi & riwayat" && <div className="panel"><div className="panel-head"><div><h2>Rekapitulasi aktivitas</h2><p>Riwayat perubahan data dan pelaporan.</p></div></div><div className="empty">Riwayat aktivitas akan muncul setelah database dan autentikasi diaktifkan.</div></div>}
 
           {section === "Master data" && <div className="grid two">{[{title:"Data proyek",desc:"Nama paket, lokasi, penyedia, konsultan, nilai kontrak, dan periode pelaksanaan.",icon:<Construction/>},{title:"Segmen pekerjaan",desc:"Daftar segmen, bobot, volume, satuan, dan target penyelesaian.",icon:<Database/>},{title:"Item pekerjaan & HPS",desc:"Uraian pekerjaan, volume kontrak, harga satuan, dan nilai item.",icon:<Wallet/>},{title:"Dokumentasi lapangan",desc:"Foto progres, tanggal pengambilan, koordinat, dan keterangan lokasi.",icon:<Camera/>}].map(x=><div className="panel module-card" key={x.title}><div className="module-icon">{x.icon}</div><h2>{x.title}</h2><p>{x.desc}</p><span className="pill neutral">Menunggu konfigurasi data</span></div>)}</div>}
+{section === "Master data" && (
+  <div className="panel">
+    <div className="panel-head">
+      <div>
+        <h2>Segmen pekerjaan</h2>
+        <p>Kelola data segmen proyek melalui Supabase.</p>
+      </div>
+      <span className="pill success">
+        {segments.length} segmen
+      </span>
+    </div>
 
+    <form onSubmit={saveSegment}>
+      <div className="form-grid">
+        <label>
+          Nama segmen
+          <input
+            required
+            value={segmentName}
+            onChange={e => setSegmentName(e.target.value)}
+            placeholder="Contoh: Segmen 15"
+          />
+        </label>
+
+        <label>
+          Bobot (%)
+          <input
+            type="number"
+            min="0"
+            max="100"
+            step="0.0001"
+            value={segmentWeight}
+            onChange={e => setSegmentWeight(e.target.value)}
+          />
+        </label>
+
+        <label>
+          Volume kontrak
+          <input
+            type="number"
+            min="0"
+            step="any"
+            value={segmentVolume}
+            onChange={e => setSegmentVolume(e.target.value)}
+            placeholder="Masukkan volume"
+          />
+        </label>
+
+        <label>
+          Satuan
+          <input
+            value={segmentUnit}
+            onChange={e => setSegmentUnit(e.target.value)}
+            placeholder="Contoh: m3, m, unit"
+          />
+        </label>
+      </div>
+
+      <div className="modal-actions">
+        {editingSegmentId && (
+          <button
+            type="button"
+            className="btn light"
+            onClick={resetSegmentForm}
+          >
+            Batal edit
+          </button>
+        )}
+
+        <button type="submit" className="btn primary">
+          {editingSegmentId ? "Simpan perubahan" : "Tambah segmen"}
+        </button>
+      </div>
+    </form>
+
+    <div className="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>Nama segmen</th>
+            <th>Bobot (%)</th>
+            <th>Volume</th>
+            <th>Satuan</th>
+            <th>Aksi</th>
+          </tr>
+        </thead>
+        <tbody>
+          {loadingSegments ? (
+            <tr>
+              <td colSpan={5}>Memuat data segmen...</td>
+            </tr>
+          ) : segments.length === 0 ? (
+            <tr>
+              <td colSpan={5}>Belum ada data segmen.</td>
+            </tr>
+          ) : (
+            segments.map(segment => (
+              <tr key={segment.id}>
+                <td><b>{segment.name}</b></td>
+                <td>{segment.weight ?? 0}</td>
+                <td>{segment.contract_volume ?? "-"}</td>
+                <td>{segment.unit ?? "-"}</td>
+                <td>
+                  <div className="row-actions">
+                    <button
+                      type="button"
+                      className="btn light small"
+                      onClick={() => editSegment(segment)}
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      className="btn light small"
+                      onClick={() => deleteSegment(segment.id)}
+                    >
+                      Hapus
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            ))
+          )}
+        </tbody>
+      </table>
+    </div>
+
+    <button
+      type="button"
+      className="btn light"
+      onClick={loadSegments}
+    >
+      Muat ulang data
+    </button>
+  </div>
+)}
           {section === "Manajemen pengguna" && <div className="panel"><div className="panel-head"><div><h2>Peran dan hak akses</h2><p>Pengaturan akses berdasarkan tanggung jawab pengguna.</p></div></div><div className="role-list">{[{r:"Administrator",d:"Mengelola seluruh data, akun, dan pengaturan sistem."},{r:"Project Manager",d:"Memantau progres, memeriksa laporan, dan mengelola tindak lanjut."},{r:"Pengawas",d:"Menginput realisasi fisik, kendala, dan dokumentasi lapangan."},{r:"Owner",d:"Melihat dashboard, laporan, progres, dan ringkasan keuangan."}].map(x=><div key={x.r}><b>{x.r}</b><span>{x.d}</span><span className="pill neutral">Peran rancangan</span></div>)}</div><div className="callout"><Users size={18}/> Login dan pembatasan hak akses perlu diaktifkan melalui Supabase Auth sebelum digunakan bersama.</div></div>}
         </div>
       </section>
