@@ -1,6 +1,7 @@
  "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { supabase } from "@/lib/supabase";
 import {
   Activity, AlertTriangle, BarChart3, Bell, CalendarDays, Camera, CheckCircle2,
   ChevronDown, ClipboardList, Construction, Database, FileText, LayoutDashboard,
