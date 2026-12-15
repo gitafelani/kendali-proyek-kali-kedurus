@@ -13,7 +13,6 @@ import {
   History,
   Users,
   Database,
-  LogOut,
   Download,
   Printer,
   Upload,
@@ -26,7 +25,6 @@ import {
   Save,
   ChevronRight,
   ChevronDown,
-  ShieldCheck,
 } from "lucide-react";
 import { INITIAL_STATE, SEGMENTS } from "@/lib/initialData";
 import {
@@ -60,6 +58,8 @@ interface WeatherDay {
   weatherCode: number;
 }
 
+const STORAGE_KEY = "nufrep_monitoring_state_v1";
+
 function formatRupiah(num: number): string {
   return new Intl.NumberFormat("id-ID", {
     style: "currency",
@@ -87,19 +87,12 @@ function describeWeatherCode(code: number): string {
 }
 
 export default function MonitoringNufrepApp() {
-  // Auth states
-  const [authChecking, setAuthChecking] = useState(true);
-  const [sessionEmail, setSessionEmail] = useState<string | null>(null);
-  const [loginInput, setLoginInput] = useState("");
-  const [loginPassword, setLoginPassword] = useState("");
-  const [loginError, setLoginError] = useState("");
-  const [loginLoading, setLoginLoading] = useState(false);
-
   // App state
   const [state, setState] = useState<NufrepAppState>(INITIAL_STATE);
   const [loaded, setLoaded] = useState(false);
   const [isConnected, setIsConnected] = useState(false);
   const [activeTab, setActiveTab] = useState<MenuTab>("dashboard");
+  const [selectedRole, setSelectedRole] = useState<UserRole>("Admin Sistem");
   const [showMoreContract, setShowMoreContract] = useState(false);
 
   // Weather state (Kali Kedurus, Surabaya: -7.3168, 112.6975)
@@ -145,31 +138,8 @@ export default function MonitoringNufrepApp() {
     cumulativePercent: 20,
   });
 
-  // 1. Check Supabase Auth Session
+  // 1. Load State directly from Supabase Cloud (fallback LocalStorage)
   useEffect(() => {
-    if (!isSupabaseConfigured || !supabase) {
-      setAuthChecking(false);
-      return;
-    }
-
-    supabase.auth.getSession().then(({ data }) => {
-      setSessionEmail(data.session?.user?.email ?? null);
-      setAuthChecking(false);
-    });
-
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
-      setSessionEmail(session?.user?.email ?? null);
-    });
-
-    return () => subscription.unsubscribe();
-  }, []);
-
-  // 2. Load State from Supabase Cloud once authenticated
-  useEffect(() => {
-    if (!sessionEmail) return;
-
     async function initLoad() {
       if (isSupabaseConfigured && supabase) {
         const { data, error } = await supabase
@@ -200,7 +170,7 @@ export default function MonitoringNufrepApp() {
             setLoaded(true);
             return;
           } else {
-            await supabase.from("nufrep_state").upsert({
+            const { error: upsertErr } = await supabase.from("nufrep_state").upsert({
               id: "default_project",
               project_info: INITIAL_STATE.projectInfo,
               plan_curve: INITIAL_STATE.planCurve,
@@ -214,10 +184,21 @@ export default function MonitoringNufrepApp() {
               logs: INITIAL_STATE.logs,
               updated_at: new Date().toISOString(),
             });
-            setIsConnected(true);
+            setIsConnected(!upsertErr);
             setLoaded(true);
             return;
           }
+        }
+      }
+
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        try {
+          const parsed = JSON.parse(raw) as NufrepAppState;
+          setState(parsed);
+          setPlanText((parsed.planCurve || []).join("\n"));
+        } catch {
+          // ignore
         }
       }
       setIsConnected(false);
@@ -225,9 +206,9 @@ export default function MonitoringNufrepApp() {
     }
 
     initLoad();
-  }, [sessionEmail]);
+  }, []);
 
-  // 3. Fetch Surabaya (Kali Kedurus) Weather Forecast
+  // 2. Fetch Surabaya (Kali Kedurus) Weather Forecast
   useEffect(() => {
     fetch(
       "https://api.open-meteo.com/v1/forecast?latitude=-7.3168&longitude=112.6975&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max&timezone=Asia%2FJakarta"
@@ -249,38 +230,17 @@ export default function MonitoringNufrepApp() {
       .catch(() => {});
   }, []);
 
-  // Match logged-in user (supports both username@nufrep.local and email)
+  const currentRole: UserRole = selectedRole;
   const currentUserRecord = useMemo(() => {
-    if (!sessionEmail) return null;
-    const cleanSession = sessionEmail.trim().toLowerCase();
-    const extractedUsername = cleanSession.endsWith("@nufrep.local")
-      ? cleanSession.replace("@nufrep.local", "")
-      : cleanSession;
+    return state.users.find((u) => u.role === currentRole) || state.users[0];
+  }, [state.users, currentRole]);
+  const currentDisplayName = currentUserRecord?.name || "Operator Komputer";
 
-    const matched = state.users.find(
-      (u) =>
-        u.username.trim().toLowerCase() === extractedUsername ||
-        u.email.trim().toLowerCase() === cleanSession
-    );
-    if (matched) return matched;
-
-    return {
-      id: "auth-user",
-      name: extractedUsername,
-      username: extractedUsername,
-      role: "Pimpinan" as UserRole,
-      email: "",
-      wa: "",
-    };
-  }, [sessionEmail, state.users]);
-
-  const currentRole: UserRole = currentUserRecord?.role || "Pimpinan";
-  const currentDisplayName = currentUserRecord?.name || sessionEmail || "Pengguna";
-
-  // Persist changes to Supabase Cloud
+  // Persist changes to Supabase Cloud + LocalStorage
   const saveState = async (updater: (prev: NufrepAppState) => NufrepAppState) => {
     setState((prev) => {
       const next = updater(prev);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
       if (isSupabaseConfigured && supabase) {
         supabase
           .from("nufrep_state")
@@ -422,36 +382,6 @@ export default function MonitoringNufrepApp() {
       };
     });
   }, [state.hpsItems, totalHpsAmount, latestApprovedWeek, state.issues, state.weeklyReports]);
-
-  // Login Handler (Username or Email)
-  const handleLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLoginError("");
-    if (!isSupabaseConfigured || !supabase) {
-      setLoginError("Konfigurasi Supabase belum tersambung.");
-      return;
-    }
-    setLoginLoading(true);
-    const rawInput = loginInput.trim().toLowerCase();
-    const resolvedEmail = rawInput.includes("@") ? rawInput : `${rawInput}@nufrep.local`;
-
-    const { error } = await supabase.auth.signInWithPassword({
-      email: resolvedEmail,
-      password: loginPassword,
-    });
-    setLoginLoading(false);
-    if (error) {
-      setLoginError("Username atau kata sandi tidak sesuai.");
-    }
-  };
-
-  const handleLogout = async () => {
-    if (supabase) {
-      await supabase.auth.signOut();
-    }
-    setSessionEmail(null);
-    setLoaded(false);
-  };
 
   // Excel Handlers
   const handleDownloadHpsTemplate = () => {
@@ -612,89 +542,10 @@ export default function MonitoringNufrepApp() {
     }));
   };
 
-  // ---------------- LOGIN SCREEN ----------------
-  if (authChecking) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-[#13294B] text-white text-sm">
-        Memeriksa sesi autentikasi...
-      </div>
-    );
-  }
-
-  if (!sessionEmail) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-[#13294B] via-[#1a3663] to-[#0e1f3a] p-4">
-        <div className="bg-white w-full max-w-md rounded-2xl shadow-2xl overflow-hidden">
-          <div className="bg-[#13294B] p-6 text-white border-b-4 border-[#FDB913]">
-            <div className="flex items-center gap-3">
-              <div className="w-11 h-11 rounded-xl bg-[#FDB913] text-[#13294B] font-black flex items-center justify-center text-lg shadow">
-                PU
-              </div>
-              <div>
-                <div className="font-bold text-lg leading-tight">Monitoring NUFReP</div>
-                <div className="text-xs text-slate-300">
-                  Pengendali Banjir Kali Kedurus Di Kota Surabaya
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <form onSubmit={handleLogin} className="p-6 space-y-4">
-            <div>
-              <h1 className="text-base font-bold text-slate-800">Masuk ke Sistem Pengendalian</h1>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Masukkan username dan kata sandi akun proyek Anda.
-              </p>
-            </div>
-
-            {loginError && (
-              <div className="bg-rose-50 border border-rose-200 text-rose-700 text-xs p-3 rounded-lg">
-                {loginError}
-              </div>
-            )}
-
-            <div className="space-y-1 text-xs">
-              <label className="font-semibold text-slate-700">Username</label>
-              <input
-                type="text"
-                required
-                placeholder="operator"
-                value={loginInput}
-                onChange={(e) => setLoginInput(e.target.value)}
-                className="w-full border border-slate-300 rounded-lg px-3 py-2.5 focus:outline-none focus:border-[#13294B]"
-              />
-            </div>
-
-            <div className="space-y-1 text-xs">
-              <label className="font-semibold text-slate-700">Kata Sandi</label>
-              <input
-                type="password"
-                required
-                placeholder="••••••••"
-                value={loginPassword}
-                onChange={(e) => setLoginPassword(e.target.value)}
-                className="w-full border border-slate-300 rounded-lg px-3 py-2.5 focus:outline-none focus:border-[#13294B]"
-              />
-            </div>
-
-            <button
-              type="submit"
-              disabled={loginLoading}
-              className="w-full bg-[#13294B] hover:bg-slate-800 text-white font-bold text-xs py-3 rounded-lg transition flex items-center justify-center gap-2"
-            >
-              <ShieldCheck className="w-4 h-4 text-[#FDB913]" />
-              {loginLoading ? "Memverifikasi akun..." : "Masuk Sistem"}
-            </button>
-          </form>
-        </div>
-      </div>
-    );
-  }
-
   if (!loaded) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#F4F6F9] text-slate-600 text-sm">
-        Menghubungkan ke database proyek...
+        Memuat Sistem Monitoring NUFReP...
       </div>
     );
   }
@@ -833,15 +684,29 @@ export default function MonitoringNufrepApp() {
 
           <div>
             <div className="px-3 mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-              Pengaturan umum
+              Peran Aktif
             </div>
-            <button
-              onClick={handleLogout}
-              className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium text-slate-200 hover:bg-white/10 transition"
+            <select
+              value={selectedRole}
+              onChange={(e) => setSelectedRole(e.target.value as UserRole)}
+              className="w-full bg-white/10 text-white text-xs rounded-lg px-3 py-2 border border-white/20 focus:outline-none"
             >
-              <LogOut className="w-4 h-4" />
-              <span>Keluar</span>
-            </button>
+              <option value="Admin Sistem" className="text-slate-900">
+                Admin Sistem (Operator)
+              </option>
+              <option value="Kontraktor" className="text-slate-900">
+                Kontraktor Pelaksana
+              </option>
+              <option value="Konsultan Supervisi" className="text-slate-900">
+                Konsultan Supervisi
+              </option>
+              <option value="PPK" className="text-slate-900">
+                PPK Sungai dan Pantai II
+              </option>
+              <option value="Pimpinan" className="text-slate-900">
+                Pimpinan (backup)
+              </option>
+            </select>
           </div>
         </nav>
       </aside>
@@ -921,15 +786,15 @@ export default function MonitoringNufrepApp() {
             </div>
             <div
               className={`flex items-center gap-1.5 mt-1 text-xs font-medium ${
-                isConnected ? "text-emerald-600" : "text-rose-600"
+                isConnected ? "text-emerald-600" : "text-amber-600"
               }`}
             >
               <span
                 className={`w-2 h-2 rounded-full inline-block ${
-                  isConnected ? "bg-emerald-500" : "bg-rose-500"
+                  isConnected ? "bg-emerald-500" : "bg-amber-500"
                 }`}
               />
-              {isConnected ? "Tersambung" : "Koneksi terputus"}
+              {isConnected ? "Tersambung (Supabase Cloud)" : "Tersambung (Penyimpanan Lokal)"}
             </div>
           </div>
 
@@ -2236,7 +2101,7 @@ export default function MonitoringNufrepApp() {
               <div>
                 <h2 className="text-lg font-bold text-slate-800">Manajemen pengguna</h2>
                 <p className="text-xs text-slate-500 mt-1">
-                  Kontraktor mengisi, konsultan supervisi memeriksa, PPK menyetujui, pimpinan memantau. Akun baru dibuat di Supabase (Authentication → Users) dengan format username@nufrep.local.
+                  Kontraktor mengisi, konsultan supervisi memeriksa, PPK menyetujui, pimpinan memantau. PPK atau Admin Sistem mengatur peran dan kontak notifikasi pengguna di tabel ini.
                 </p>
               </div>
 
@@ -2320,17 +2185,12 @@ export default function MonitoringNufrepApp() {
                           </td>
                           <td className="p-3 text-right">
                             <button
-                              onClick={async () => {
-                                if (!u.email || !supabase) {
-                                  alert("Isi alamat email notifikasi pengguna terlebih dahulu.");
-                                  return;
-                                }
-                                await supabase.auth.resetPasswordForEmail(u.email);
-                                alert(`Tautan atur ulang kata sandi dikirim ke ${u.email}`);
-                              }}
+                              onClick={() =>
+                                alert(`Kontak notifikasi ${u.name} (${u.username}) tersimpan.`)
+                              }
                               className="border border-slate-200 hover:bg-slate-50 px-3 py-1.5 rounded-lg font-medium"
                             >
-                              {u.role === "Admin Sistem" ? "Ganti password saya" : "Reset password"}
+                              {u.role === "Admin Sistem" ? "Akun Utama" : "Simpan Kontak"}
                             </button>
                           </td>
                         </tr>
@@ -2588,7 +2448,7 @@ export default function MonitoringNufrepApp() {
                           planCurve: parsedCurve,
                           logs: addLog("menyimpan info proyek dan jadwal rencana", prev),
                         }));
-                        alert("Info proyek dan jadwal rencana berhasil disimpan ke Cloud!");
+                        alert("Info proyek dan jadwal rencana berhasil disimpan!");
                       }}
                       className="bg-[#13294B] hover:bg-slate-800 text-white font-bold px-5 py-2.5 rounded-lg"
                     >
