@@ -7,7 +7,6 @@ import {
   AlertTriangle,
   Camera,
   ClipboardCheck,
-  CloudRain,
   BarChart3,
   Wallet,
   History,
@@ -44,20 +43,39 @@ type MenuTab =
   | "kendala"
   | "foto"
   | "mingguan"
-  | "cuaca"
   | "fisik"
   | "prognosis"
   | "rekap"
   | "pengguna"
   | "master";
 
-interface WeatherDay {
-  date: string;
-  tempMax: number;
-  tempMin: number;
-  precipProb: number;
-  precipSum: number;
-  weatherCode: number;
+function PuLogoIcon({ className = "w-10 h-10" }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 100 100"
+      xmlns="http://www.w3.org/2000/svg"
+      className={`${className} rounded-lg shadow shrink-0`}
+      aria-label="Logo Kementerian Pekerjaan Umum"
+    >
+      {/* Latar Kuning PU */}
+      <rect x="0" y="0" width="100" height="100" fill="#FDB913" />
+      {/* Bingkai Luar Biru Tua */}
+      <rect
+        x="3"
+        y="3"
+        width="94"
+        height="94"
+        fill="none"
+        stroke="#001489"
+        strokeWidth="4.5"
+      />
+      {/* Elemen Geometris Biru Tua Logo PU */}
+      <path
+        d="M 21 8 H 58 V 55 C 58 67 66 74 75 74 C 83 74 88 68 88 59 H 93 V 92 H 57 C 57 79 47 70 35 70 C 23 70 14 79 14 92 H 7 V 57 H 21 C 38 57 50 45 50 32 C 50 20 39 13 21 13 Z"
+        fill="#001489"
+      />
+    </svg>
+  );
 }
 
 function formatRupiah(num: number): string {
@@ -77,15 +95,6 @@ function formatPercent(num: number, digits = 2): string {
   return `${(num || 0).toFixed(digits).replace(".", ",")}%`;
 }
 
-function describeWeatherCode(code: number): string {
-  if (code === 0) return "Cerah";
-  if (code <= 3) return "Cerah Berawan";
-  if (code <= 48) return "Berkabut";
-  if (code <= 67) return "Hujan Ringan – Sedang";
-  if (code <= 82) return "Hujan Lebat";
-  return "Hujan Petir";
-}
-
 export default function MonitoringNufrepApp() {
   // Auth states
   const [authChecking, setAuthChecking] = useState(true);
@@ -101,9 +110,6 @@ export default function MonitoringNufrepApp() {
   const [isConnected, setIsConnected] = useState(false);
   const [activeTab, setActiveTab] = useState<MenuTab>("dashboard");
   const [showMoreContract, setShowMoreContract] = useState(false);
-
-  // Weather state (Kali Kedurus, Surabaya: -7.3168, 112.6975)
-  const [weatherDays, setWeatherDays] = useState<WeatherDay[]>([]);
 
   // Filter bar states
   const [searchQuery, setSearchQuery] = useState("");
@@ -226,28 +232,6 @@ export default function MonitoringNufrepApp() {
 
     initLoad();
   }, [sessionEmail]);
-
-  // 3. Fetch Surabaya (Kali Kedurus) Weather Forecast
-  useEffect(() => {
-    fetch(
-      "https://api.open-meteo.com/v1/forecast?latitude=-7.3168&longitude=112.6975&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max&timezone=Asia%2FJakarta"
-    )
-      .then((res) => res.json())
-      .then((json) => {
-        if (json?.daily?.time) {
-          const days: WeatherDay[] = json.daily.time.map((t: string, idx: number) => ({
-            date: t,
-            tempMax: json.daily.temperature_2m_max[idx],
-            tempMin: json.daily.temperature_2m_min[idx],
-            precipProb: json.daily.precipitation_probability_max[idx] ?? 0,
-            precipSum: json.daily.precipitation_sum[idx] ?? 0,
-            weatherCode: json.daily.weather_code[idx] ?? 0,
-          }));
-          setWeatherDays(days);
-        }
-      })
-      .catch(() => {});
-  }, []);
 
   // Match logged-in user (supports both username@nufrep.local and email)
   const currentUserRecord = useMemo(() => {
@@ -453,21 +437,61 @@ export default function MonitoringNufrepApp() {
     setLoaded(false);
   };
 
-  // Excel Handlers
+  // Excel Handlers (Format sesuai HPS Sistem Monitoring NUFReP v1 & Template jadwal rencana NUFReP)
   const handleDownloadHpsTemplate = () => {
-    const rows = state.hpsItems.map((it) => ({
-      KODE: it.code,
-      SEGMEN: it.segmentCode,
-      AHSP: it.ahsp,
-      URAIAN: it.description,
-      VOLUME: it.volume,
-      SATUAN: it.unit,
-      HARGA_SATUAN: it.unitPrice,
-    }));
-    const ws = XLSX.utils.json_to_sheet(rows);
+    const aoa: (string | number | null)[][] = [
+      ["Kode", "Uraian", "Satuan", "Volume", "Harga Satuan (Rp)", "Jumlah (Rp)", "Kode analisa"],
+    ];
+
+    for (const seg of SEGMENTS) {
+      const segItems = state.hpsItems.filter((it) => it.segmentCode === seg.code);
+      if (segItems.length === 0) continue;
+
+      aoa.push([seg.code, seg.name, null, null, null, null, null]);
+
+      for (const it of segItems) {
+        aoa.push([
+          it.code,
+          it.description,
+          it.unit,
+          it.volume,
+          it.unitPrice,
+          it.volume * it.unitPrice,
+          it.ahsp || null,
+        ]);
+      }
+    }
+
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    ws["!cols"] = [
+      { wch: 10 },
+      { wch: 68 },
+      { wch: 10 },
+      { wch: 14 },
+      { wch: 20 },
+      { wch: 22 },
+      { wch: 18 },
+    ];
+
+    let currentRow = 2;
+    for (const seg of SEGMENTS) {
+      const segItems = state.hpsItems.filter((it) => it.segmentCode === seg.code);
+      if (segItems.length === 0) continue;
+      currentRow++;
+      for (const it of segItems) {
+        const cellRef = `F${currentRow}`;
+        ws[cellRef] = {
+          t: "n",
+          f: `D${currentRow}*E${currentRow}`,
+          v: it.volume * it.unitPrice,
+        };
+        currentRow++;
+      }
+    }
+
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "Item_HPS");
-    XLSX.writeFile(wb, "Template_BOQ_Kali_Kedurus_Surabaya.xlsx");
+    XLSX.utils.book_append_sheet(wb, ws, "HPS");
+    XLSX.writeFile(wb, "HPS Sistem Monitoring NUFReP - Kali Kedurus Surabaya.xlsx");
   };
 
   const handleImportHpsExcel = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -482,16 +506,19 @@ export default function MonitoringNufrepApp() {
 
       saveState((prev) => {
         const updatedItems = prev.hpsItems.map((it) => {
-          const match = data.find(
-            (r) =>
-              String(r.KODE || "").trim() === it.code ||
-              String(r.URAIAN || "").trim() === it.description
-          );
+          const match = data.find((r) => {
+            const kodeVal = String(r.Kode ?? r.KODE ?? "").trim();
+            const uraianVal = String(r.Uraian ?? r.URAIAN ?? "").trim();
+            return kodeVal === it.code || (uraianVal !== "" && uraianVal === it.description);
+          });
           if (match) {
+            const rawVol = match.Volume ?? match.VOLUME;
+            const rawPrice =
+              match["Harga Satuan (Rp)"] ?? match.Harga_Satuan ?? match.HARGA_SATUAN;
             return {
               ...it,
-              volume: Number(match.VOLUME) || 0,
-              unitPrice: Number(match.HARGA_SATUAN) || 0,
+              volume: Number(rawVol) || 0,
+              unitPrice: Number(rawPrice) || 0,
             };
           }
           return it;
@@ -508,14 +535,30 @@ export default function MonitoringNufrepApp() {
   };
 
   const handleDownloadPlanTemplate = () => {
-    const rows = Array.from({ length: 40 }, (_, i) => ({
-      MINGGU_KE: i + 1,
-      RENCANA_KUMULATIF_PERSEN: state.planCurve[i] ?? Number((((i + 1) / 40) * 100).toFixed(2)),
-    }));
-    const ws = XLSX.utils.json_to_sheet(rows);
+    const totalWeeks = Math.max(40, state.planCurve.length || 40);
+    const aoa: (string | number | null)[][] = [
+      ["Minggu ke", "Rencana kumulatif (%)", "Tanggal mulai minggu"],
+    ];
+
+    const spmkDate = state.projectInfo.tanggalSpmk
+      ? new Date(state.projectInfo.tanggalSpmk)
+      : null;
+
+    for (let i = 0; i < totalWeeks; i++) {
+      let weekStartStr: string | null = null;
+      if (spmkDate && !isNaN(spmkDate.getTime())) {
+        const d = new Date(spmkDate);
+        d.setDate(d.getDate() + i * 7);
+        weekStartStr = d.toISOString().split("T")[0];
+      }
+      aoa.push([i + 1, state.planCurve[i] ?? null, weekStartStr]);
+    }
+
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    ws["!cols"] = [{ wch: 14 }, { wch: 24 }, { wch: 22 }];
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "Jadwal_Rencana");
-    XLSX.writeFile(wb, "Template_Jadwal_Rencana_NUFReP.xlsx");
+    XLSX.utils.book_append_sheet(wb, ws, "Jadwal rencana");
+    XLSX.writeFile(wb, "Template jadwal rencana NUFReP - Kali Kedurus Surabaya.xlsx");
   };
 
   const handleImportPlanExcel = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -527,7 +570,11 @@ export default function MonitoringNufrepApp() {
       const ws = wb.Sheets[wb.SheetNames[0]];
       const data = XLSX.utils.sheet_to_json<Record<string, any>>(ws);
       const curve = data
-        .map((r) => Number(String(r.RENCANA_KUMULATIF_PERSEN).replace(",", ".")))
+        .map((r) => {
+          const val = r["Rencana kumulatif (%)"] ?? r.RENCANA_KUMULATIF_PERSEN;
+          if (val === undefined || val === null || val === "") return NaN;
+          return Number(String(val).replace(",", "."));
+        })
         .filter((n) => !isNaN(n));
       if (curve.length > 0) {
         setPlanText(curve.join("\n"));
@@ -537,6 +584,8 @@ export default function MonitoringNufrepApp() {
           logs: addLog("mengimpor jadwal rencana (Kurva S) dari Excel", prev),
         }));
         alert("Jadwal rencana berhasil diimpor!");
+      } else {
+        alert("Kolom 'Rencana kumulatif (%)' pada file Excel masih kosong.");
       }
     };
     reader.readAsBinaryString(file);
@@ -548,12 +597,13 @@ export default function MonitoringNufrepApp() {
       Kode: it.code,
       Segmen: it.segmentCode,
       Uraian: it.description,
-      Volume: it.volume,
       Satuan: it.unit,
-      Harga_Satuan: it.unitPrice,
-      Jumlah: it.volume * it.unitPrice,
+      Volume: it.volume,
+      "Harga Satuan (Rp)": it.unitPrice,
+      "Jumlah (Rp)": it.volume * it.unitPrice,
+      "Kode analisa": it.ahsp || "",
     }));
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(hpsRows), "Master_HPS");
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(hpsRows), "HPS");
 
     const segRows = segmentStats.map((s) => ({
       Kode: s.code,
@@ -627,9 +677,7 @@ export default function MonitoringNufrepApp() {
         <div className="bg-white w-full max-w-md rounded-2xl shadow-2xl overflow-hidden">
           <div className="bg-[#13294B] p-6 text-white border-b-4 border-[#FDB913]">
             <div className="flex items-center gap-3">
-              <div className="w-11 h-11 rounded-xl bg-[#FDB913] text-[#13294B] font-black flex items-center justify-center text-lg shadow">
-                PU
-              </div>
+              <PuLogoIcon className="w-11 h-11" />
               <div>
                 <div className="font-bold text-lg leading-tight">Monitoring NUFReP</div>
                 <div className="text-xs text-slate-300">
@@ -716,8 +764,6 @@ export default function MonitoringNufrepApp() {
     year: "numeric",
   }).format(new Date());
 
-  const tomorrowWeather = weatherDays.length > 1 ? weatherDays[1] : null;
-
   const currentPlanTarget =
     latestApprovedWeek > 0 && state.planCurve[latestApprovedWeek - 1] !== undefined
       ? state.planCurve[latestApprovedWeek - 1]
@@ -732,9 +778,7 @@ export default function MonitoringNufrepApp() {
       <aside className="w-full md:w-64 bg-[#13294B] text-white flex flex-col shrink-0 no-print">
         <div className="p-5 border-b border-white/10">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg bg-[#FDB913] text-[#13294B] font-black flex items-center justify-center text-lg shadow">
-              PU
-            </div>
+            <PuLogoIcon className="w-10 h-10" />
             <div>
               <div className="font-bold text-lg leading-tight tracking-tight">Monitoring</div>
               <div className="font-bold text-lg leading-tight text-[#FDB913]">NUFReP</div>
@@ -783,12 +827,6 @@ export default function MonitoringNufrepApp() {
                 onClick={() => setActiveTab("mingguan")}
                 icon={<ClipboardCheck className="w-4 h-4" />}
                 label="Laporan mingguan"
-              />
-              <SidebarBtn
-                active={activeTab === "cuaca"}
-                onClick={() => setActiveTab("cuaca")}
-                icon={<CloudRain className="w-4 h-4" />}
-                label="Cuaca harian"
               />
               <SidebarBtn
                 active={activeTab === "fisik"}
@@ -970,15 +1008,6 @@ export default function MonitoringNufrepApp() {
                       className="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-1.5 rounded-lg border border-slate-200 font-medium"
                     >
                       📁 Info proyek / jadwal rencana belum lengkap →
-                    </button>
-                  )}
-                  {tomorrowWeather && (
-                    <button
-                      onClick={() => setActiveTab("cuaca")}
-                      className="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-1.5 rounded-lg border border-slate-200 font-medium"
-                    >
-                      🌧️ Besok kemungkinan hujan {tomorrowWeather.precipProb}% (
-                      {tomorrowWeather.precipSum.toFixed(1).replace(".", ",")} mm) →
                     </button>
                   )}
                 </div>
@@ -1391,47 +1420,6 @@ export default function MonitoringNufrepApp() {
                 </p>
               </div>
             </>
-          )}
-
-          {/* ================= CUACA HARIAN ================= */}
-          {activeTab === "cuaca" && (
-            <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-100 space-y-4">
-              <div>
-                <h2 className="text-lg font-bold text-slate-800">
-                  Prakiraan Cuaca Harian · Kali Kedurus, Kota Surabaya
-                </h2>
-                <p className="text-xs text-slate-500 mt-1">
-                  Data prakiraan cuaca 7 hari ke depan sebagai acuan pengendalian jadwal pengecoran, galian saluran, dan pekerjaan fisik lapangan.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                {weatherDays.map((d, idx) => (
-                  <div
-                    key={d.date}
-                    className={`p-4 rounded-xl border ${
-                      d.precipProb >= 70
-                        ? "bg-amber-50/60 border-amber-200"
-                        : "bg-slate-50 border-slate-200"
-                    }`}
-                  >
-                    <div className="text-xs font-bold text-slate-700">
-                      {idx === 0 ? "Hari Ini" : idx === 1 ? "Besok" : d.date}
-                    </div>
-                    <div className="text-[11px] text-slate-400">{d.date}</div>
-                    <div className="text-sm font-bold text-[#13294B] mt-2">
-                      {describeWeatherCode(d.weatherCode)}
-                    </div>
-                    <div className="text-xs text-slate-600 mt-1">
-                      Suhu: {d.tempMin}°C – {d.tempMax}°C
-                    </div>
-                    <div className="text-xs font-semibold text-sky-700 mt-1">
-                      Peluang hujan: {d.precipProb}% ({d.precipSum.toFixed(1).replace(".", ",")} mm)
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
           )}
 
           {/* ================= LAPORAN KENDALA ================= */}
