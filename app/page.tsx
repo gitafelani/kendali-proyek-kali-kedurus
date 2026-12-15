@@ -1,0 +1,2454 @@
+"use client";
+
+import React, { useEffect, useMemo, useState } from "react";
+import * as XLSX from "xlsx";
+import {
+  LayoutDashboard,
+  AlertTriangle,
+  Camera,
+  ClipboardCheck,
+  BarChart3,
+  Wallet,
+  History,
+  Users,
+  Database,
+  LogOut,
+  Download,
+  Printer,
+  Upload,
+  Plus,
+  CheckCircle2,
+  Lock,
+  Unlock,
+  Search,
+  MapPin,
+  Edit3,
+  Save,
+} from "lucide-react";
+import { INITIAL_STATE, SEGMENTS } from "@/lib/initialData";
+import {
+  NufrepAppState,
+  UserRole,
+  HpsItem,
+  IssueReport,
+  PhotoReport,
+  TerminPlan,
+} from "@/lib/types";
+import { supabase, isSupabaseConfigured } from "@/lib/supabase";
+import CurveChart from "@/components/CurveChart";
+
+type MenuTab =
+  | "dashboard"
+  | "kendala"
+  | "foto"
+  | "mingguan"
+  | "fisik"
+  | "prognosis"
+  | "rekap"
+  | "pengguna"
+  | "master";
+
+const STORAGE_KEY = "nufrep_monitoring_state_v1";
+
+function formatRupiah(num: number): string {
+  return new Intl.NumberFormat("id-ID", {
+    style: "currency",
+    currency: "IDR",
+    maximumFractionDigits: 0,
+  }).format(num || 0);
+}
+
+function formatMiliar(num: number): string {
+  const m = (num || 0) / 1_000_000_000;
+  return `Rp ${m.toFixed(2).replace(".", ",")} M`;
+}
+
+function formatPercent(num: number, digits = 2): string {
+  return `${(num || 0).toFixed(digits).replace(".", ",")}%`;
+}
+
+export default function MonitoringNufrepApp() {
+  const [state, setState] = useState<NufrepAppState>(INITIAL_STATE);
+  const [loaded, setLoaded] = useState(false);
+  const [syncMode, setSyncMode] = useState<"Supabase Cloud" | "LocalStorage">("LocalStorage");
+  const [activeTab, setActiveTab] = useState<MenuTab>("dashboard");
+  const [currentRole, setCurrentRole] = useState<UserRole>("Admin Sistem");
+
+  // Filter bar states
+  const [searchQuery, setSearchQuery] = useState("");
+  const [selectedSegment, setSelectedSegment] = useState("ALL");
+  const [selectedStatus, setSelectedStatus] = useState("ALL");
+  const [selectedYear, setSelectedYear] = useState("2026-2027");
+
+  // Master data edit states
+  const [planText, setPlanText] = useState("");
+  const [editingHps, setEditingHps] = useState(false);
+  const [hpsSearch, setHpsSearch] = useState("");
+
+  // Weekly report states
+  const [selectedWeek, setSelectedWeek] = useState<number>(1);
+  const [inspectSegment, setInspectSegment] = useState<string | null>(null);
+
+  // Issue modal/form states
+  const [showIssueForm, setShowIssueForm] = useState(false);
+  const [newIssue, setNewIssue] = useState({
+    segmentCode: "C.1",
+    itemCode: "",
+    category: "Hambatan" as IssueReport["category"],
+    description: "",
+  });
+
+  // Photo form states
+  const [newPhoto, setNewPhoto] = useState({
+    segmentCode: "C.1",
+    stage: "Awal (0%)" as PhotoReport["stage"],
+    caption: "",
+    lat: -7.9553,
+    lng: 112.6125,
+  });
+
+  // Termin form states
+  const [newTermin, setNewTermin] = useState({
+    stageName: "Termin 1 (Uang Muka / Tahap I)",
+    targetDate: "",
+    cumulativePercent: 20,
+  });
+
+  // Load initial data from Supabase or LocalStorage
+  useEffect(() => {
+    async function initLoad() {
+      if (isSupabaseConfigured && supabase) {
+        const { data, error } = await supabase
+          .from("nufrep_state")
+          .select("*")
+          .eq("id", "default_project")
+          .single();
+
+        if (data && !error) {
+          const merged: NufrepAppState = {
+            projectInfo: { ...INITIAL_STATE.projectInfo, ...(data.project_info || {}) },
+            planCurve: data.plan_curve || [],
+            hpsLocked: Boolean(data.hps_locked),
+            hpsItems: data.hps_items?.length ? data.hps_items : INITIAL_STATE.hpsItems,
+            weeklyReports: data.weekly_reports?.length ? data.weekly_reports : INITIAL_STATE.weeklyReports,
+            issues: data.issues || [],
+            photos: data.photos || [],
+            termins: data.termins || [],
+            users: data.users?.length ? data.users : INITIAL_STATE.users,
+            logs: data.logs?.length ? data.logs : INITIAL_STATE.logs,
+          };
+          setState(merged);
+          setPlanText(merged.planCurve.join("\n"));
+          setSyncMode("Supabase Cloud");
+          setLoaded(true);
+          return;
+        }
+      }
+
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        try {
+          const parsed = JSON.parse(raw) as NufrepAppState;
+          setState(parsed);
+          setPlanText((parsed.planCurve || []).join("\n"));
+        } catch {
+          // fallback to INITIAL_STATE
+        }
+      }
+      setSyncMode("LocalStorage");
+      setLoaded(true);
+    }
+    initLoad();
+  }, []);
+
+  // Persist changes
+  const saveState = async (updater: (prev: NufrepAppState) => NufrepAppState) => {
+    setState((prev) => {
+      const next = updater(prev);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      if (isSupabaseConfigured && supabase) {
+        supabase
+          .from("nufrep_state")
+          .upsert({
+            id: "default_project",
+            project_info: next.projectInfo,
+            plan_curve: next.planCurve,
+            hps_locked: next.hpsLocked,
+            hps_items: next.hpsItems,
+            weekly_reports: next.weeklyReports,
+            issues: next.issues,
+            photos: next.photos,
+            termins: next.termins,
+            users: next.users,
+            logs: next.logs,
+            updated_at: new Date().toISOString(),
+          })
+          .then();
+      }
+      return next;
+    });
+  };
+
+  const addLog = (actionText: string, prevState: NufrepAppState): NufrepAppState["logs"] => {
+    const now = new Date();
+    const ts = `${String(now.getDate()).padStart(2, "0")}/${String(now.getMonth() + 1).padStart(
+      2,
+      "0"
+    )}/${String(now.getFullYear()).slice(-2)}, ${String(now.getHours()).padStart(2, "0")}.${String(
+      now.getMinutes()
+    ).padStart(2, "0")}`;
+    const actorUser = prevState.users.find((u) => u.role === currentRole);
+    const actorLabel = `${currentRole} (${actorUser ? actorUser.name : currentRole})`;
+    return [
+      { id: `log-${Date.now()}`, timestamp: ts, actor: actorLabel, action: actionText },
+      ...prevState.logs,
+    ];
+  };
+
+  // Calculations
+  const totalHpsAmount = useMemo(() => {
+    return state.hpsItems.reduce((acc, it) => acc + it.volume * it.unitPrice, 0);
+  }, [state.hpsItems]);
+
+  const filledHpsCount = useMemo(() => {
+    return state.hpsItems.filter((it) => it.volume > 0 && it.unitPrice > 0).length;
+  }, [state.hpsItems]);
+
+  const filledContractFieldsCount = useMemo(() => {
+    const p = state.projectInfo;
+    const fields = [
+      p.nomorKontrak,
+      p.tanggalKontrak,
+      p.nilaiKontrak > 0 ? "ok" : "",
+      p.kontraktorPelaksana,
+      p.konsultanSupervisi,
+      p.ppk,
+      p.satker,
+      p.sumberDana,
+      p.lokasi,
+      p.tanggalSpmk,
+      p.masaPelaksanaan > 0 ? "ok" : "",
+    ];
+    return fields.filter(Boolean).length;
+  }, [state.projectInfo]);
+
+  // Cumulative approved volumes up to a given week
+  const getCumulativeVolumeForItem = (itemId: string, upToWeek: number, includeDraft = false) => {
+    let sum = 0;
+    for (const rep of state.weeklyReports) {
+      if (rep.week <= upToWeek && (rep.status === "Disetujui" || includeDraft)) {
+        sum += rep.volumes[itemId] || 0;
+      }
+    }
+    return sum;
+  };
+
+  const approvedWeeks = useMemo(() => {
+    return state.weeklyReports
+      .filter((r) => r.status === "Disetujui")
+      .sort((a, b) => a.week - b.week);
+  }, [state.weeklyReports]);
+
+  const latestApprovedWeek = approvedWeeks.length > 0 ? approvedWeeks[approvedWeeks.length - 1].week : 0;
+
+  const overallRealizationPercent = useMemo(() => {
+    if (totalHpsAmount <= 0) return 0;
+    let realizedValue = 0;
+    for (const it of state.hpsItems) {
+      const cumVol = getCumulativeVolumeForItem(it.id, latestApprovedWeek, false);
+      const effectiveVol = Math.min(it.volume, cumVol);
+      realizedValue += effectiveVol * it.unitPrice;
+    }
+    return (realizedValue / totalHpsAmount) * 100;
+  }, [state.hpsItems, totalHpsAmount, latestApprovedWeek, state.weeklyReports]);
+
+  const actualCurvePoints = useMemo(() => {
+    if (totalHpsAmount <= 0) return [];
+    return approvedWeeks.map((rep) => {
+      let val = 0;
+      for (const it of state.hpsItems) {
+        const cumVol = getCumulativeVolumeForItem(it.id, rep.week, false);
+        val += Math.min(it.volume, cumVol) * it.unitPrice;
+      }
+      return { week: rep.week, percent: (val / totalHpsAmount) * 100 };
+    });
+  }, [approvedWeeks, state.hpsItems, totalHpsAmount]);
+
+  const segmentStats = useMemo(() => {
+    return SEGMENTS.map((seg) => {
+      const segItems = state.hpsItems.filter((it) => it.segmentCode === seg.code);
+      const segTotalRp = segItems.reduce((s, it) => s + it.volume * it.unitPrice, 0);
+      const weight = totalHpsAmount > 0 ? (segTotalRp / totalHpsAmount) * 100 : 0;
+
+      let segRealizedRp = 0;
+      for (const it of segItems) {
+        const cumVol = getCumulativeVolumeForItem(it.id, latestApprovedWeek, false);
+        segRealizedRp += Math.min(it.volume, cumVol) * it.unitPrice;
+      }
+      const segProgress = segTotalRp > 0 ? (segRealizedRp / segTotalRp) * 100 : 0;
+      const openIssues = state.issues.filter(
+        (iss) => iss.segmentCode === seg.code && iss.status !== "Selesai"
+      ).length;
+
+      let statusLabel: "Belum mulai" | "Aman" | "Perlu Perhatian" | "Terlambat" = "Belum mulai";
+      if (latestApprovedWeek > 0 || segProgress > 0) {
+        if (openIssues > 0) statusLabel = "Perlu Perhatian";
+        else statusLabel = "Aman";
+      }
+
+      return {
+        ...seg,
+        totalRp: segTotalRp,
+        weight,
+        progress: segProgress,
+        openIssues,
+        statusLabel,
+      };
+    });
+  }, [state.hpsItems, totalHpsAmount, latestApprovedWeek, state.issues, state.weeklyReports]);
+
+  // Excel Handlers
+  const handleDownloadHpsTemplate = () => {
+    const rows = state.hpsItems.map((it) => ({
+      KODE: it.code,
+      SEGMEN: it.segmentCode,
+      AHSP: it.ahsp,
+      URAIAN: it.description,
+      VOLUME: it.volume,
+      SATUAN: it.unit,
+      HARGA_SATUAN: it.unitPrice,
+    }));
+    const ws = XLSX.utils.json_to_sheet(rows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Item_HPS");
+    XLSX.writeFile(wb, "Template_BOQ_Kali_Kedurus_Surabaya.xlsx");
+  };
+
+  const handleImportHpsExcel = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (evt) => {
+      const bstr = evt.target?.result;
+      const wb = XLSX.read(bstr, { type: "binary" });
+      const ws = wb.Sheets[wb.SheetNames[0]];
+      const data = XLSX.utils.sheet_to_json<Record<string, any>>(ws);
+
+      saveState((prev) => {
+        const updatedItems = prev.hpsItems.map((it) => {
+          const match = data.find(
+            (r) => String(r.KODE || "").trim() === it.code || String(r.URAIAN || "").trim() === it.description
+          );
+          if (match) {
+            return {
+              ...it,
+              volume: Number(match.VOLUME) || 0,
+              unitPrice: Number(match.HARGA_SATUAN) || 0,
+            };
+          }
+          return it;
+        });
+        return {
+          ...prev,
+          hpsItems: updatedItems,
+          logs: addLog("mengimpor data volume & harga satuan HPS dari Excel", prev),
+        };
+      });
+      alert("Data HPS berhasil diimpor dari Excel!");
+    };
+    reader.readAsBinaryString(file);
+  };
+
+  const handleDownloadPlanTemplate = () => {
+    const rows = Array.from({ length: 40 }, (_, i) => ({
+      MINGGU_KE: i + 1,
+      RENCANA_KUMULATIF_PERSEN: state.planCurve[i] ?? Number((((i + 1) / 40) * 100).toFixed(2)),
+    }));
+    const ws = XLSX.utils.json_to_sheet(rows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Jadwal_Rencana");
+    XLSX.writeFile(wb, "Template_Jadwal_Rencana_NUFReP.xlsx");
+  };
+
+  const handleImportPlanExcel = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (evt) => {
+      const wb = XLSX.read(evt.target?.result, { type: "binary" });
+      const ws = wb.Sheets[wb.SheetNames[0]];
+      const data = XLSX.utils.sheet_to_json<Record<string, any>>(ws);
+      const curve = data
+        .map((r) => Number(String(r.RENCANA_KUMULATIF_PERSEN).replace(",", ".")))
+        .filter((n) => !isNaN(n));
+      if (curve.length > 0) {
+        setPlanText(curve.join("\n"));
+        saveState((prev) => ({
+          ...prev,
+          planCurve: curve,
+          logs: addLog("mengimpor jadwal rencana (Kurva S) dari Excel", prev),
+        }));
+        alert("Jadwal rencana berhasil diimpor!");
+      }
+    };
+    reader.readAsBinaryString(file);
+  };
+
+  const handleExportAllData = () => {
+    const wb = XLSX.utils.book_new();
+    const hpsRows = state.hpsItems.map((it) => ({
+      Kode: it.code,
+      Segmen: it.segmentCode,
+      Uraian: it.description,
+      Volume: it.volume,
+      Satuan: it.unit,
+      Harga_Satuan: it.unitPrice,
+      Jumlah: it.volume * it.unitPrice,
+    }));
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(hpsRows), "Master_HPS");
+
+    const segRows = segmentStats.map((s) => ({
+      Kode: s.code,
+      Segmen: s.name,
+      Nilai_Rp: s.totalRp,
+      Bobot_Persen: s.weight.toFixed(2),
+      Realisasi_Persen: s.progress.toFixed(2),
+      Status: s.statusLabel,
+    }));
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(segRows), "Realisasi_Segmen");
+    XLSX.writeFile(wb, `Ekspor_Monitoring_NUFReP_${selectedYear}.xlsx`);
+  };
+
+  const handlePrintPdf = (label: string) => {
+    saveState((prev) => ({
+      ...prev,
+      logs: addLog(`mencetak ${label}`, prev),
+    }));
+    setTimeout(() => window.print(), 150);
+  };
+
+  // Current Weekly Report logic
+  const activeReport =
+    state.weeklyReports.find((r) => r.week === selectedWeek) ||
+    state.weeklyReports[state.weeklyReports.length - 1];
+
+  const handleReportTransition = (nextStatus: "Draft" | "Diajukan" | "Diperiksa" | "Disetujui") => {
+    saveState((prev) => {
+      const updatedReports = prev.weeklyReports.map((r) =>
+        r.week === activeReport.week ? { ...r, status: nextStatus } : r
+      );
+      // If approved, lock HPS and prepare next week draft
+      let nextHpsLocked = prev.hpsLocked;
+      if (nextStatus === "Disetujui") {
+        nextHpsLocked = true;
+        const nextWeekNum = activeReport.week + 1;
+        if (!updatedReports.some((r) => r.week === nextWeekNum)) {
+          updatedReports.push({ week: nextWeekNum, status: "Draft", volumes: {} });
+        }
+      }
+      return {
+        ...prev,
+        hpsLocked: nextHpsLocked,
+        weeklyReports: updatedReports,
+        logs: addLog(`mengubah status laporan minggu ke-${activeReport.week} menjadi ${nextStatus}`, prev),
+      };
+    });
+  };
+
+  const handleUpdateWeeklyVolume = (itemId: string, val: number) => {
+    saveState((prev) => ({
+      ...prev,
+      weeklyReports: prev.weeklyReports.map((r) =>
+        r.week === activeReport.week
+          ? { ...r, volumes: { ...r.volumes, [itemId]: val } }
+          : r
+      ),
+    }));
+  };
+
+  if (!loaded) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#F4F6F9] text-slate-600">
+        Memuat Sistem Monitoring NUFReP...
+      </div>
+    );
+  }
+
+  const todayFormatted = new Intl.DateTimeFormat("id-ID", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  }).format(new Date());
+
+  const currentPlanTarget =
+    latestApprovedWeek > 0 && state.planCurve[latestApprovedWeek - 1] !== undefined
+      ? state.planCurve[latestApprovedWeek - 1]
+      : null;
+
+  const deviationPercent =
+    currentPlanTarget !== null ? overallRealizationPercent - currentPlanTarget : null;
+
+  return (
+    <div className="min-h-screen flex flex-col md:flex-row bg-[#F4F6F9]">
+      {/* SIDEBAR */}
+      <aside className="w-full md:w-64 bg-[#13294B] text-white flex flex-col shrink-0 no-print">
+        <div className="p-5 border-b border-white/10">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-lg bg-[#FDB913] text-[#13294B] font-black flex items-center justify-center text-lg shadow">
+              PU
+            </div>
+            <div>
+              <div className="font-bold text-lg leading-tight tracking-tight">Monitoring</div>
+              <div className="font-bold text-lg leading-tight text-[#FDB913]">NUFReP</div>
+            </div>
+          </div>
+          <div className="mt-4 pt-3 border-t border-white/10">
+            <div className="font-semibold text-sm">
+              {state.users.find((u) => u.role === currentRole)?.name || "Operator Komputer"}
+            </div>
+            <div className="text-xs text-slate-300">{currentRole}</div>
+          </div>
+        </div>
+
+        <nav className="flex-1 px-3 py-4 space-y-5 overflow-y-auto text-sm">
+          <div>
+            <div className="px-3 mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              Menu umum
+            </div>
+            <div className="space-y-1">
+              <SidebarBtn
+                active={activeTab === "dashboard"}
+                onClick={() => setActiveTab("dashboard")}
+                icon={<LayoutDashboard className="w-4 h-4" />}
+                label="Dashboard"
+              />
+              <SidebarBtn
+                active={activeTab === "kendala"}
+                onClick={() => setActiveTab("kendala")}
+                icon={<AlertTriangle className="w-4 h-4" />}
+                label="Laporan kendala"
+              />
+              <SidebarBtn
+                active={activeTab === "foto"}
+                onClick={() => setActiveTab("foto")}
+                icon={<Camera className="w-4 h-4" />}
+                label="Laporan foto"
+              />
+            </div>
+          </div>
+
+          <div>
+            <div className="px-3 mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              Operasional
+            </div>
+            <div className="space-y-1">
+              <SidebarBtn
+                active={activeTab === "mingguan"}
+                onClick={() => setActiveTab("mingguan")}
+                icon={<ClipboardCheck className="w-4 h-4" />}
+                label="Laporan mingguan"
+              />
+              <SidebarBtn
+                active={activeTab === "fisik"}
+                onClick={() => setActiveTab("fisik")}
+                icon={<BarChart3 className="w-4 h-4" />}
+                label="Realisasi fisik"
+              />
+              <SidebarBtn
+                active={activeTab === "prognosis"}
+                onClick={() => setActiveTab("prognosis")}
+                icon={<Wallet className="w-4 h-4" />}
+                label="Prognosis keuangan"
+              />
+              <SidebarBtn
+                active={activeTab === "rekap"}
+                onClick={() => setActiveTab("rekap")}
+                icon={<History className="w-4 h-4" />}
+                label="Rekapitulasi & riwayat"
+              />
+            </div>
+          </div>
+
+          <div>
+            <div className="px-3 mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              Master data
+            </div>
+            <div className="space-y-1">
+              <SidebarBtn
+                active={activeTab === "pengguna"}
+                onClick={() => setActiveTab("pengguna")}
+                icon={<Users className="w-4 h-4" />}
+                label="Manajemen pengguna"
+              />
+              <SidebarBtn
+                active={activeTab === "master"}
+                onClick={() => setActiveTab("master")}
+                icon={<Database className="w-4 h-4" />}
+                label="Master data"
+              />
+            </div>
+          </div>
+
+          <div>
+            <div className="px-3 mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              Simulasi Ganti Peran
+            </div>
+            <select
+              value={currentRole}
+              onChange={(e) => setCurrentRole(e.target.value as UserRole)}
+              className="w-full bg-white/10 text-white text-xs rounded-lg px-3 py-2 border border-white/20 focus:outline-none"
+            >
+              <option value="Admin Sistem" className="text-slate-900">Admin Sistem (Operator)</option>
+              <option value="Kontraktor" className="text-slate-900">Kontraktor Pelaksana</option>
+              <option value="Konsultan Supervisi" className="text-slate-900">Konsultan Supervisi</option>
+              <option value="PPK" className="text-slate-900">PPK Sungai & Pantai II</option>
+              <option value="Pimpinan" className="text-slate-900">Pimpinan</option>
+            </select>
+          </div>
+        </nav>
+
+        <div className="p-3 border-t border-white/10">
+          <button
+            onClick={() => {
+              if (confirm("Reset semua data ke kondisi awal (0%)?")) {
+                localStorage.removeItem(STORAGE_KEY);
+                window.location.reload();
+              }
+            }}
+            className="w-full flex items-center gap-2.5 px-3 py-2 text-xs text-slate-300 hover:text-white hover:bg-white/10 rounded-lg transition"
+          >
+            <LogOut className="w-4 h-4" /> Reset Simulasi / Keluar
+          </button>
+        </div>
+      </aside>
+
+      {/* MAIN CONTENT */}
+      <div className="flex-1 flex flex-col min-w-0">
+        {/* TOP FILTER BAR */}
+        <header className="bg-[#13294B] text-white px-4 py-3 flex flex-wrap items-center gap-2.5 border-b border-white/10 no-print">
+          <span className="text-xs font-semibold text-slate-300 mr-1">Filter</span>
+          <select className="bg-white text-slate-800 text-xs font-medium rounded-lg px-3 py-2">
+            <option>{state.projectInfo.namaPaket}</option>
+          </select>
+
+          <div className="relative flex-1 min-w-[180px] max-w-xs">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+            <input
+              type="text"
+              placeholder="Cari pekerjaan / segmen"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full bg-white text-slate-800 text-xs rounded-lg pl-8 pr-3 py-2 focus:outline-none"
+            />
+          </div>
+
+          <select
+            value={selectedSegment}
+            onChange={(e) => setSelectedSegment(e.target.value)}
+            className="bg-white text-slate-800 text-xs rounded-lg px-3 py-2"
+          >
+            <option value="ALL">Semua segmen</option>
+            {SEGMENTS.map((s) => (
+              <option key={s.code} value={s.code}>
+                {s.code} · {s.name}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={selectedStatus}
+            onChange={(e) => setSelectedStatus(e.target.value)}
+            className="bg-white text-slate-800 text-xs rounded-lg px-3 py-2"
+          >
+            <option value="ALL">Semua status</option>
+            <option value="Belum mulai">Belum mulai</option>
+            <option value="Aman">Aman</option>
+            <option value="Perlu Perhatian">Perlu Perhatian</option>
+            <option value="Terlambat">Terlambat</option>
+          </select>
+
+          <select
+            value={selectedYear}
+            onChange={(e) => setSelectedYear(e.target.value)}
+            className="bg-white text-slate-800 text-xs rounded-lg px-3 py-2"
+          >
+            <option value="2026-2027">2026–2027</option>
+            <option value="2026">2026</option>
+          </select>
+
+          <button
+            onClick={() => {
+              setSearchQuery("");
+              setSelectedSegment("ALL");
+              setSelectedStatus("ALL");
+            }}
+            className="bg-[#FDB913] hover:bg-amber-400 text-[#13294B] font-bold text-xs px-4 py-2 rounded-lg transition"
+          >
+            Reset
+          </button>
+        </header>
+
+        {/* BREADCRUMB & STATUS */}
+        <div className="px-6 pt-4 pb-2 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="text-xs text-slate-500">
+              <span className="underline text-[#13294B]">Monitoring NUFReP</span> /{" "}
+              <span className="capitalize font-medium text-slate-700">{activeTab}</span>
+            </div>
+            <div className="flex items-center gap-1.5 mt-1 text-xs text-emerald-600 font-medium">
+              <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block" />
+              Tersambung ({syncMode})
+            </div>
+          </div>
+
+          <button
+            onClick={handleExportAllData}
+            className="no-print bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold px-3.5 py-2 rounded-lg shadow-sm flex items-center gap-1.5"
+          >
+            <Download className="w-3.5 h-3.5" /> Ekspor data
+          </button>
+        </div>
+
+        {/* PAGE VIEWPORT */}
+        <main className="p-6 pt-2 space-y-6 flex-1">
+          {/* ================= DASHBOARD ================= */}
+          {activeTab === "dashboard" && (
+            <>
+              {/* Greeting Banner */}
+              <div className="bg-white rounded-xl p-5 shadow-sm border-l-4 border-[#FDB913]">
+                <h1 className="text-lg font-bold text-slate-800">
+                  Selamat pagi, {state.users.find((u) => u.role === currentRole)?.name || currentRole} 👋
+                </h1>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {currentRole} · {todayFormatted}
+                </p>
+
+                <div className="flex flex-wrap gap-2.5 mt-3">
+                  {totalHpsAmount === 0 && (
+                    <button
+                      onClick={() => setActiveTab("master")}
+                      className="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-1.5 rounded-lg border border-slate-200 font-medium"
+                    >
+                      📋 Volume HPS belum diisi, kontraktor belum bisa melapor →
+                    </button>
+                  )}
+                  {(filledContractFieldsCount < 11 || state.planCurve.length === 0) && (
+                    <button
+                      onClick={() => setActiveTab("master")}
+                      className="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-1.5 rounded-lg border border-slate-200 font-medium"
+                    >
+                      📁 Info proyek / jadwal rencana belum lengkap →
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <h2 className="text-base font-bold text-slate-800">
+                Pekerjaan belum dilaporkan: laporan minggu ke-{activeReport.week} menunggu diisi kontraktor
+              </h2>
+
+              {/* Contract Card */}
+              <div className="bg-white rounded-xl p-5 shadow-sm border border-slate-100">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2.5">
+                    <h3 className="font-bold text-slate-800">{state.projectInfo.namaPaket}</h3>
+                    <span className="text-[11px] bg-slate-100 text-slate-600 px-2.5 py-0.5 rounded-full font-medium">
+                      {filledContractFieldsCount}/11 data terisi
+                    </span>
+                  </div>
+                  <button
+                    onClick={() => setActiveTab("master")}
+                    className="text-xs font-semibold border border-slate-200 hover:bg-slate-50 px-3 py-1.5 rounded-lg"
+                  >
+                    Ubah
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mt-4 text-xs">
+                  <div>
+                    <div className="text-slate-400">Nomor kontrak</div>
+                    <div className="italic text-slate-600 font-medium mt-0.5">
+                      {state.projectInfo.nomorKontrak || "Belum diisi"}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-slate-400">Kontraktor pelaksana</div>
+                    <div className="italic text-slate-600 font-medium mt-0.5">
+                      {state.projectInfo.kontraktorPelaksana || "Belum diisi"}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-slate-400">Tanggal SPMK (mulai)</div>
+                    <div className="italic text-slate-600 font-medium mt-0.5">
+                      {state.projectInfo.tanggalSpmk || "Belum diisi"}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-slate-400">Rencana selesai</div>
+                    <div className="italic text-slate-600 font-medium mt-0.5">
+                      {state.projectInfo.masaPelaksanaan > 0
+                        ? `${state.projectInfo.masaPelaksanaan} hari kalender`
+                        : "Belum diisi"}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Deviation Card */}
+              <div className="bg-white rounded-xl p-5 shadow-sm border border-slate-100">
+                <h3 className="font-bold text-slate-800 text-sm">Deviasi progres</h3>
+                {deviationPercent === null ? (
+                  <p className="text-xs text-slate-500 mt-2">
+                    Deviasi (realisasi – rencana) belum bisa dihitung karena jadwal rencana belum diisi di menu Master data.
+                  </p>
+                ) : (
+                  <div className="mt-2 flex items-center gap-4">
+                    <span
+                      className={`text-xl font-bold ${
+                        deviationPercent >= 0 ? "text-emerald-600" : "text-rose-600"
+                      }`}
+                    >
+                      {deviationPercent >= 0 ? "+" : ""}
+                      {formatPercent(deviationPercent)}
+                    </span>
+                    <span className="text-xs text-slate-500">
+                      (Realisasi {formatPercent(overallRealizationPercent)} vs Rencana Minggu ke-{latestApprovedWeek}{" "}
+                      {formatPercent(currentPlanTarget || 0)})
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {/* Progress & Value 2-Column Grid */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <div className="bg-white rounded-xl p-5 shadow-sm border border-slate-100">
+                  <div className="flex justify-between items-center mb-3">
+                    <h3 className="font-bold text-slate-800 text-sm">Progres pekerjaan</h3>
+                    <span className="text-xs text-slate-400">
+                      {latestApprovedWeek === 0 ? "Belum mulai" : `Berjalan (M${latestApprovedWeek})`}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-3">
+                    <div className="bg-slate-50 rounded-lg p-3 flex items-center gap-3">
+                      <div className="w-12 h-12 rounded-full border-4 border-slate-200 flex items-center justify-center text-xs font-bold text-slate-700">
+                        {overallRealizationPercent.toFixed(1).replace(".", ",")}%
+                      </div>
+                      <div className="text-xs text-slate-500">Progres fisik</div>
+                    </div>
+                    <div className="bg-emerald-50/70 rounded-lg p-3">
+                      <div className="text-[11px] text-emerald-700">
+                        {currentPlanTarget !== null ? "Rencana" : "Rencana (belum diisi)"}
+                      </div>
+                      <div className="text-lg font-bold text-slate-800 mt-1">
+                        {currentPlanTarget !== null ? formatPercent(currentPlanTarget, 1) : "—"}
+                      </div>
+                    </div>
+                    <div className="bg-amber-50/70 rounded-lg p-3">
+                      <div className="text-[11px] text-amber-800">Minggu disetujui</div>
+                      <div className="text-lg font-bold text-slate-800 mt-1">M{latestApprovedWeek}</div>
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-slate-500 mt-3">
+                    {state.projectInfo.tanggalSpmk
+                      ? `Mulai SPMK: ${state.projectInfo.tanggalSpmk}.`
+                      : "Tanggal SPMK belum diisi."}{" "}
+                    Laporan minggu ke-{activeReport.week}: {activeReport.status}.
+                  </p>
+                </div>
+
+                <div className="bg-white rounded-xl p-5 shadow-sm border border-slate-100">
+                  <div className="flex justify-between items-center mb-3">
+                    <h3 className="font-bold text-slate-800 text-sm">Nilai pekerjaan</h3>
+                    <span className="text-xs text-slate-400 font-semibold">HPS</span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-3">
+                    <div className="bg-slate-50 rounded-lg p-3">
+                      <div className="text-[11px] text-slate-500">Nilai item</div>
+                      <div className="text-base font-bold text-slate-800 mt-1">
+                        {totalHpsAmount > 0 ? formatMiliar(totalHpsAmount) : "Belum diisi"}
+                      </div>
+                    </div>
+                    <div className="bg-emerald-50/70 rounded-lg p-3">
+                      <div className="text-[11px] text-emerald-700">Nilai terealisasi</div>
+                      <div className="text-base font-bold text-slate-800 mt-1">
+                        {totalHpsAmount > 0
+                          ? formatMiliar((overallRealizationPercent / 100) * totalHpsAmount)
+                          : "—"}
+                      </div>
+                    </div>
+                    <div className="bg-amber-50/70 rounded-lg p-3">
+                      <div className="text-[11px] text-amber-800">Dalam 14 segmen</div>
+                      <div className="text-base font-bold text-slate-800 mt-1">
+                        {state.hpsItems.length} item
+                      </div>
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-slate-500 mt-3">
+                    {totalHpsAmount === 0
+                      ? "Volume dan harga satuan HPS belum diisi (menu Master data)."
+                      : `${filledHpsCount} dari ${state.hpsItems.length} item HPS telah terisi volume & harga.`}
+                  </p>
+                </div>
+              </div>
+
+              {/* Status Segmen, Kendala, Laporan Mingguan 3-Column Grid */}
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                <div className="bg-white rounded-xl p-5 shadow-sm border border-slate-100">
+                  <div className="flex justify-between items-center mb-3">
+                    <h3 className="font-bold text-slate-800 text-sm">Status segmen</h3>
+                    <button
+                      onClick={() => setActiveTab("fisik")}
+                      className="text-[11px] text-slate-400 hover:underline"
+                    >
+                      klik untuk detail
+                    </button>
+                  </div>
+                  <div className="space-y-2.5 text-xs">
+                    <div className="flex justify-between items-center bg-slate-50 p-2.5 rounded-lg border-l-4 border-rose-500">
+                      <span>Terlambat</span>
+                      <span className="font-bold text-rose-600 text-sm">
+                        {segmentStats.filter((s) => s.statusLabel === "Terlambat").length}
+                      </span>
+                    </div>
+                    <div className="flex justify-between items-center bg-slate-50 p-2.5 rounded-lg border-l-4 border-amber-400">
+                      <span>Perlu Perhatian</span>
+                      <span className="font-bold text-amber-600 text-sm">
+                        {segmentStats.filter((s) => s.statusLabel === "Perlu Perhatian").length}
+                      </span>
+                    </div>
+                    <div className="flex justify-between items-center bg-slate-50 p-2.5 rounded-lg border-l-4 border-emerald-500">
+                      <span>Aman</span>
+                      <span className="font-bold text-emerald-600 text-sm">
+                        {segmentStats.filter((s) => s.statusLabel === "Aman").length}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="bg-white rounded-xl p-5 shadow-sm border border-slate-100 border-t-4 border-t-[#FDB913]">
+                  <div className="flex justify-between items-center mb-3">
+                    <h3 className="font-bold text-slate-800 text-sm">Kendala</h3>
+                    <button
+                      onClick={() => {
+                        setActiveTab("kendala");
+                        setShowIssueForm(true);
+                      }}
+                      className="bg-[#FDB913] text-[#13294B] font-bold text-xs px-2.5 py-1 rounded-lg"
+                    >
+                      + Lapor
+                    </button>
+                  </div>
+                  <div className="space-y-2.5 text-xs">
+                    <div className="flex justify-between items-center bg-slate-50 p-2.5 rounded-lg border-l-4 border-rose-500">
+                      <span>Belum ditindaklanjuti</span>
+                      <span className="font-bold text-rose-600 text-sm">
+                        {state.issues.filter((i) => i.status === "Belum ditindaklanjuti").length}
+                      </span>
+                    </div>
+                    <div className="flex justify-between items-center bg-slate-50 p-2.5 rounded-lg border-l-4 border-amber-400">
+                      <span>Sedang ditindaklanjuti</span>
+                      <span className="font-bold text-amber-600 text-sm">
+                        {state.issues.filter((i) => i.status === "Sedang ditindaklanjuti").length}
+                      </span>
+                    </div>
+                    <div className="flex justify-between items-center bg-slate-50 p-2.5 rounded-lg border-l-4 border-emerald-500">
+                      <span>Selesai</span>
+                      <span className="font-bold text-emerald-600 text-sm">
+                        {state.issues.filter((i) => i.status === "Selesai").length}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="bg-white rounded-xl p-5 shadow-sm border border-slate-100 flex flex-col justify-between">
+                  <div>
+                    <h3 className="font-bold text-slate-800 text-sm mb-3">Laporan mingguan</h3>
+                    <div className="flex flex-wrap gap-1.5 text-[11px]">
+                      {(["Draft", "Diajukan", "Diperiksa", "Disetujui"] as const).map((st) => (
+                        <span
+                          key={st}
+                          className={`px-2.5 py-1 rounded font-semibold ${
+                            activeReport.status === st
+                              ? "bg-[#13294B] text-white"
+                              : "bg-slate-100 text-slate-500"
+                          }`}
+                        >
+                          {st}
+                        </span>
+                      ))}
+                    </div>
+                    <p className="text-xs text-slate-500 mt-3">
+                      Minggu ke-{activeReport.week}. Kontraktor mengisi volume di tiap segmen.
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => setActiveTab("mingguan")}
+                    className="w-full mt-4 bg-[#13294B] hover:bg-slate-800 text-white font-semibold text-xs py-2.5 rounded-lg"
+                  >
+                    Buka laporan mingguan
+                  </button>
+                </div>
+              </div>
+
+              {/* Photo Summary */}
+              <div className="bg-white rounded-xl p-5 shadow-sm border border-slate-100">
+                <div className="flex justify-between items-center mb-3">
+                  <h3 className="font-bold text-slate-800 text-sm">Laporan foto lapangan</h3>
+                  <button
+                    onClick={() => setActiveTab("foto")}
+                    className="text-xs border border-slate-200 px-3 py-1 rounded-lg hover:bg-slate-50"
+                  >
+                    Buka semua →
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div className="bg-slate-50 p-3 rounded-lg">
+                    <div className="text-lg font-bold text-slate-800">{state.photos.length}</div>
+                    <div className="text-xs text-slate-500">foto 7 hari terakhir</div>
+                  </div>
+                  <div className="bg-slate-50 p-3 rounded-lg">
+                    <div className="text-lg font-bold text-slate-800">{state.photos.length}</div>
+                    <div className="text-xs text-slate-500">total foto</div>
+                  </div>
+                  <div className="bg-slate-50 p-3 rounded-lg">
+                    <div className="text-lg font-bold text-slate-800">
+                      {new Set(state.photos.map((p) => p.uploader)).size}
+                    </div>
+                    <div className="text-xs text-slate-500">pelapor minggu ini</div>
+                  </div>
+                  <div className="bg-slate-50 p-3 rounded-lg">
+                    <div className="text-lg font-bold text-slate-800">
+                      {state.photos.filter((p) => p.stage.startsWith("Awal")).length}·
+                      {state.photos.filter((p) => p.stage.startsWith("Tengah")).length}·
+                      {state.photos.filter((p) => p.stage.startsWith("Akhir")).length}
+                    </div>
+                    <div className="text-xs text-slate-500">tahap awal·tengah·akhir</div>
+                  </div>
+                </div>
+                {state.photos.length === 0 && (
+                  <p className="text-xs text-slate-500 mt-3">
+                    Belum ada laporan foto. Kontraktor dan konsultan bisa mengunggah dari menu Laporan foto.
+                  </p>
+                )}
+              </div>
+
+              {/* Kurva S Proyek */}
+              <div className="bg-white rounded-xl p-5 shadow-sm border border-slate-100">
+                <div className="flex justify-between items-center mb-2">
+                  <h3 className="font-bold text-slate-800 text-sm">Kurva S proyek</h3>
+                  <button
+                    onClick={() => setActiveTab("fisik")}
+                    className="text-xs border border-slate-200 px-3 py-1 rounded-lg hover:bg-slate-50"
+                  >
+                    Perbesar
+                  </button>
+                </div>
+                <CurveChart
+                  planCurve={state.planCurve}
+                  actualPoints={actualCurvePoints}
+                  terminPoints={state.termins.map((t, idx) => ({
+                    week: (idx + 1) * 10,
+                    percent: t.cumulativePercent,
+                  }))}
+                />
+                <p className="text-[11px] text-slate-500 mt-2">
+                  {state.planCurve.length === 0
+                    ? "Garis rencana belum tampil karena jadwal rencana belum diisi di menu Master data. "
+                    : ""}
+                  Realisasi bertambah satu titik setiap laporan mingguan disetujui PPK.
+                </p>
+              </div>
+
+              {/* Realisasi Fisik Per Segmen Bar */}
+              <div className="bg-white rounded-xl p-5 shadow-sm border border-slate-100">
+                <h3 className="font-bold text-slate-800 text-sm mb-4">Realisasi fisik per segmen</h3>
+                <div className="space-y-3 text-xs">
+                  {segmentStats.map((seg) => (
+                    <div key={seg.code} className="grid grid-cols-12 items-center gap-3">
+                      <div className="col-span-5 sm:col-span-4 text-slate-700 font-medium truncate">
+                        {seg.code} · {seg.name}
+                      </div>
+                      <div className="col-span-5 sm:col-span-7 bg-slate-100 h-2.5 rounded-full overflow-hidden">
+                        <div
+                          className="bg-[#13294B] h-full rounded-full transition-all"
+                          style={{ width: `${Math.min(100, seg.progress)}%` }}
+                        />
+                      </div>
+                      <div className="col-span-2 sm:col-span-1 text-right font-semibold text-slate-600">
+                        {seg.progress.toFixed(1).replace(".", ",")}%
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <p className="text-[11px] text-slate-400 mt-4">
+                  Panjang batang = progres segmen terhadap nilainya sendiri. Garis putus-putus = rencana minggu berjalan.
+                </p>
+              </div>
+            </>
+          )}
+
+          {/* ================= LAPORAN KENDALA ================= */}
+          {activeTab === "kendala" && (
+            <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-100 space-y-4">
+              <div className="flex flex-wrap justify-between items-center gap-2">
+                <div>
+                  <h2 className="text-lg font-bold text-slate-800">Laporan kendala</h2>
+                  <p className="text-xs text-slate-500">
+                    Kategori AGHT: Ancaman, Gangguan, Hambatan, Tantangan.
+                  </p>
+                </div>
+                <button
+                  onClick={() => setShowIssueForm(!showIssueForm)}
+                  className="bg-[#FDB913] hover:bg-amber-400 text-[#13294B] font-bold text-xs px-4 py-2 rounded-lg flex items-center gap-1.5"
+                >
+                  <Plus className="w-4 h-4" /> Tambah Laporan AGHT
+                </button>
+              </div>
+
+              {showIssueForm && (
+                <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
+                  <div>
+                    <label className="block font-semibold mb-1">Segmen</label>
+                    <select
+                      value={newIssue.segmentCode}
+                      onChange={(e) => setNewIssue({ ...newIssue, segmentCode: e.target.value })}
+                      className="w-full bg-white border border-slate-300 rounded-lg p-2"
+                    >
+                      {SEGMENTS.map((s) => (
+                        <option key={s.code} value={s.code}>
+                          {s.code} - {s.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Kategori AGHT</label>
+                    <select
+                      value={newIssue.category}
+                      onChange={(e) =>
+                        setNewIssue({ ...newIssue, category: e.target.value as IssueReport["category"] })
+                      }
+                      className="w-full bg-white border border-slate-300 rounded-lg p-2"
+                    >
+                      <option value="Ancaman">Ancaman</option>
+                      <option value="Gangguan">Gangguan</option>
+                      <option value="Hambatan">Hambatan</option>
+                      <option value="Tantangan">Tantangan</option>
+                    </select>
+                  </div>
+                  <div className="md:col-span-2">
+                    <label className="block font-semibold mb-1">Uraian Kendala di Lapangan</label>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        placeholder="Misal: Utilitas pipa PDAM melintang di trase saluran..."
+                        value={newIssue.description}
+                        onChange={(e) => setNewIssue({ ...newIssue, description: e.target.value })}
+                        className="flex-1 bg-white border border-slate-300 rounded-lg p-2"
+                      />
+                      <button
+                        onClick={() => {
+                          if (!newIssue.description.trim()) return;
+                          const created: IssueReport = {
+                            id: `iss-${Date.now()}`,
+                            date: new Date().toLocaleDateString("id-ID"),
+                            segmentCode: newIssue.segmentCode,
+                            itemCode: newIssue.itemCode || "-",
+                            category: newIssue.category,
+                            description: newIssue.description,
+                            followedUpBy: "-",
+                            status: "Belum ditindaklanjuti",
+                          };
+                          saveState((prev) => ({
+                            ...prev,
+                            issues: [created, ...prev.issues],
+                            logs: addLog(`melaporkan kendala (${created.category}) pada segmen ${created.segmentCode}`, prev),
+                          }));
+                          setNewIssue({ ...newIssue, description: "" });
+                          setShowIssueForm(false);
+                        }}
+                        className="bg-[#13294B] text-white font-semibold px-4 rounded-lg"
+                      >
+                        Simpan
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 text-slate-600 uppercase border-b border-slate-200">
+                    <tr>
+                      <th className="p-3">Tanggal</th>
+                      <th className="p-3">Segmen & Item</th>
+                      <th className="p-3">Laporan AGHT</th>
+                      <th className="p-3">Ditindaklanjuti Oleh</th>
+                      <th className="p-3">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {state.issues.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="p-4 text-slate-500">
+                          Belum ada laporan kendala.
+                        </td>
+                      </tr>
+                    ) : (
+                      state.issues.map((iss) => (
+                        <tr key={iss.id} className="border-b border-slate-100">
+                          <td className="p-3">{iss.date}</td>
+                          <td className="p-3 font-semibold">{iss.segmentCode}</td>
+                          <td className="p-3">
+                            <span className="font-bold text-amber-700">[{iss.category}]</span>{" "}
+                            {iss.description}
+                          </td>
+                          <td className="p-3">{iss.followedUpBy}</td>
+                          <td className="p-3">
+                            <select
+                              value={iss.status}
+                              onChange={(e) => {
+                                const st = e.target.value as IssueReport["status"];
+                                saveState((prev) => ({
+                                  ...prev,
+                                  issues: prev.issues.map((x) =>
+                                    x.id === iss.id
+                                      ? { ...x, status: st, followedUpBy: currentRole }
+                                      : x
+                                  ),
+                                }));
+                              }}
+                              className="border border-slate-300 rounded px-2 py-1 bg-white"
+                            >
+                              <option value="Belum ditindaklanjuti">Belum ditindaklanjuti</option>
+                              <option value="Sedang ditindaklanjuti">Sedang ditindaklanjuti</option>
+                              <option value="Selesai">Selesai</option>
+                            </select>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* ================= LAPORAN FOTO ================= */}
+          {activeTab === "foto" && (
+            <div className="space-y-4">
+              <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-100">
+                <h2 className="text-lg font-bold text-slate-800">Laporan foto lapangan</h2>
+                <p className="text-xs text-slate-500 mt-1">
+                  Foto pekerjaan beserta titik koordinatnya. Kontraktor dan konsultan supervisi mengunggah; semua pengguna bisa melihat. Titik lokasi wajib diambil dari GPS HP di lapangan saat laporan dibuat.
+                </p>
+
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mt-5">
+                  {/* Left: Upload box */}
+                  <div className="border-t-4 border-[#FDB913] bg-slate-50 p-4 rounded-xl space-y-3">
+                    <h3 className="font-bold text-sm text-slate-800">Unggah foto</h3>
+                    {currentRole !== "Kontraktor" && currentRole !== "Konsultan Supervisi" ? (
+                      <p className="text-xs text-slate-600">
+                        Hanya Kontraktor dan Konsultan Supervisi yang bisa mengunggah laporan foto. Peran Anda ({currentRole}) bisa melihat dan membuka semua foto. (Ganti peran di menu kiri untuk simulasi unggah).
+                      </p>
+                    ) : (
+                      <div className="space-y-2.5 text-xs">
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <label className="block font-semibold mb-1">Segmen</label>
+                            <select
+                              value={newPhoto.segmentCode}
+                              onChange={(e) => setNewPhoto({ ...newPhoto, segmentCode: e.target.value })}
+                              className="w-full bg-white border border-slate-300 rounded-lg p-2"
+                            >
+                              {SEGMENTS.map((s) => (
+                                <option key={s.code} value={s.code}>
+                                  {s.code} · {s.name}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div>
+                            <label className="block font-semibold mb-1">Tahap Pekerjaan</label>
+                            <select
+                              value={newPhoto.stage}
+                              onChange={(e) =>
+                                setNewPhoto({ ...newPhoto, stage: e.target.value as PhotoReport["stage"] })
+                              }
+                              className="w-full bg-white border border-slate-300 rounded-lg p-2"
+                            >
+                              <option value="Awal (0%)">Awal (0%)</option>
+                              <option value="Tengah (50%)">Tengah (50%)</option>
+                              <option value="Akhir (100%)">Akhir (100%)</option>
+                            </select>
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="block font-semibold mb-1">Keterangan Foto</label>
+                          <input
+                            type="text"
+                            placeholder="Contoh: Galian saluran STA 0+100 Jl. Bondowoso"
+                            value={newPhoto.caption}
+                            onChange={(e) => setNewPhoto({ ...newPhoto, caption: e.target.value })}
+                            className="w-full bg-white border border-slate-300 rounded-lg p-2"
+                          />
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <label className="block font-semibold mb-1">Latitude GPS</label>
+                            <input
+                              type="number"
+                              step="0.0001"
+                              value={newPhoto.lat}
+                              onChange={(e) => setNewPhoto({ ...newPhoto, lat: Number(e.target.value) })}
+                              className="w-full bg-white border border-slate-300 rounded-lg p-2"
+                            />
+                          </div>
+                          <div>
+                            <label className="block font-semibold mb-1">Longitude GPS</label>
+                            <input
+                              type="number"
+                              step="0.0001"
+                              value={newPhoto.lng}
+                              onChange={(e) => setNewPhoto({ ...newPhoto, lng: Number(e.target.value) })}
+                              className="w-full bg-white border border-slate-300 rounded-lg p-2"
+                            />
+                          </div>
+                        </div>
+
+                        <button
+                          onClick={() => {
+                            const created: PhotoReport = {
+                              id: `ph-${Date.now()}`,
+                              date: new Date().toLocaleDateString("id-ID"),
+                              segmentCode: newPhoto.segmentCode,
+                              stage: newPhoto.stage,
+                              caption: newPhoto.caption || `Dokumentasi ${newPhoto.segmentCode}`,
+                              lat: newPhoto.lat,
+                              lng: newPhoto.lng,
+                              uploader: currentRole,
+                              imageUrl: `https://placehold.co/600x400/13294B/FDB913?text=Foto+${newPhoto.segmentCode}+(${encodeURIComponent(
+                                newPhoto.stage
+                              )})`,
+                            };
+                            saveState((prev) => ({
+                              ...prev,
+                              photos: [created, ...prev.photos],
+                              logs: addLog(`mengunggah foto lapangan segmen ${created.segmentCode}`, prev),
+                            }));
+                            setNewPhoto({ ...newPhoto, caption: "" });
+                          }}
+                          className="bg-[#13294B] text-white font-semibold px-4 py-2 rounded-lg"
+                        >
+                          Simpan Laporan Foto
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Right: Peta Titik Pekerjaan Kali Kedurus Kota Surabaya */}
+                  <div className="space-y-2">
+                    <h3 className="font-bold text-sm text-slate-800">Peta titik pekerjaan (Kali Kedurus, Kota Surabaya)</h3>
+                    <div className="rounded-xl overflow-hidden border border-slate-200 h-64 bg-slate-100 relative">
+                      <iframe
+                        title="Peta Kali Kedurus Kota Surabaya"
+                        className="w-full h-full border-0"
+                        src="https://www.openstreetmap.org/export/embed.html?bbox=112.6600%2C-7.3350%2C112.7350%2C-7.2950&layer=mapnik&marker=-7.3168%2C112.6975"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {state.photos.length > 0 && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-6">
+                    {state.photos.map((ph) => (
+                      <div key={ph.id} className="border border-slate-200 rounded-xl overflow-hidden bg-white">
+                        <img src={ph.imageUrl} alt={ph.caption} className="w-full h-40 object-cover" />
+                        <div className="p-3 text-xs space-y-1">
+                          <div className="font-bold text-slate-800">
+                            {ph.segmentCode} · {ph.stage}
+                          </div>
+                          <div className="text-slate-600">{ph.caption}</div>
+                          <div className="text-[11px] text-slate-400 flex items-center gap-1">
+                            <MapPin className="w-3 h-3" /> {ph.lat}, {ph.lng} · {ph.date}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* ================= LAPORAN MINGGUAN ================= */}
+          {activeTab === "mingguan" && (
+            <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-100 space-y-4">
+              <div className="flex flex-wrap justify-between items-center gap-2">
+                <div className="flex items-center gap-3">
+                  <h2 className="text-lg font-bold text-slate-800">
+                    Laporan mingguan ke-{activeReport.week} (
+                    {state.projectInfo.tanggalSpmk || "tanggal SPMK belum diisi"})
+                  </h2>
+                  <select
+                    value={selectedWeek}
+                    onChange={(e) => setSelectedWeek(Number(e.target.value))}
+                    className="border border-slate-300 rounded-lg px-2.5 py-1 text-xs bg-white"
+                  >
+                    {state.weeklyReports.map((r) => (
+                      <option key={r.week} value={r.week}>
+                        Minggu ke-{r.week} ({r.status})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <button
+                  onClick={() => handlePrintPdf(`laporan progres minggu ke-${activeReport.week}`)}
+                  className="no-print border border-slate-200 hover:bg-slate-50 px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5"
+                >
+                  <Printer className="w-3.5 h-3.5" /> Cetak / PDF
+                </button>
+              </div>
+
+              {/* Workflow Status Pills */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex gap-1.5 text-xs">
+                  {(["Draft", "Diajukan", "Diperiksa", "Disetujui"] as const).map((st) => (
+                    <span
+                      key={st}
+                      className={`px-3 py-1.5 rounded-lg font-semibold ${
+                        activeReport.status === st
+                          ? "bg-[#13294B] text-white"
+                          : "bg-slate-100 text-slate-500"
+                      }`}
+                    >
+                      {st}
+                    </span>
+                  ))}
+                </div>
+
+                {/* Role-Based Action Buttons */}
+                <div className="flex gap-2 text-xs no-print">
+                  {currentRole === "Kontraktor" && activeReport.status === "Draft" && (
+                    <button
+                      onClick={() => handleReportTransition("Diajukan")}
+                      className="bg-[#FDB913] text-[#13294B] font-bold px-4 py-2 rounded-lg"
+                    >
+                      Ajukan ke Konsultan Supervisi →
+                    </button>
+                  )}
+                  {currentRole === "Konsultan Supervisi" && activeReport.status === "Diajukan" && (
+                    <button
+                      onClick={() => handleReportTransition("Diperiksa")}
+                      className="bg-sky-600 text-white font-bold px-4 py-2 rounded-lg"
+                    >
+                      Selesai Diperiksa (Teruskan ke PPK) →
+                    </button>
+                  )}
+                  {currentRole === "PPK" && activeReport.status === "Diperiksa" && (
+                    <button
+                      onClick={() => handleReportTransition("Disetujui")}
+                      className="bg-emerald-600 text-white font-bold px-4 py-2 rounded-lg"
+                    >
+                      ✓ Setujui Laporan Minggu ke-{activeReport.week}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {totalHpsAmount === 0 && (
+                <div className="bg-amber-50 border border-amber-200 rounded-xl p-3.5 text-xs text-amber-900">
+                  <strong>Volume belum bisa diisi: volume HPS semua item masih kosong (0).</strong> Kolom &quot;Minggu ini&quot; hanya muncul untuk item yang volume HPS-nya sudah diisi, karena progres dihitung dari volume HPS. Isi volume di{" "}
+                  <button
+                    onClick={() => setActiveTab("master")}
+                    className="bg-white border border-amber-300 font-semibold px-2.5 py-1 rounded ml-1"
+                  >
+                    Master data → Item pekerjaan (HPS)
+                  </button>
+                  .
+                </div>
+              )}
+
+              <p className="text-xs text-slate-500">
+                Anda masuk sebagai <strong>{currentRole}</strong>. Isian hanya bisa diubah kontraktor saat status Draft.
+              </p>
+
+              {/* Segment Table */}
+              <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 text-slate-500 uppercase border-b border-slate-200">
+                    <tr>
+                      <th className="p-3">Kode</th>
+                      <th className="p-3">Segmen</th>
+                      <th className="p-3 text-right">Progres s.d. Minggu Lalu</th>
+                      <th className="p-3 text-center">Item Diisi</th>
+                      <th className="p-3 text-right">Tambahan Minggu Ini</th>
+                      <th className="p-3 text-right">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {SEGMENTS.map((seg) => {
+                      const segItems = state.hpsItems.filter((it) => it.segmentCode === seg.code);
+                      const filledSegItems = segItems.filter((it) => it.volume > 0);
+                      const segTotalRp = segItems.reduce((s, it) => s + it.volume * it.unitPrice, 0);
+
+                      let prevRp = 0;
+                      let thisWeekRp = 0;
+                      let inputCount = 0;
+
+                      for (const it of segItems) {
+                        const prevVol = getCumulativeVolumeForItem(it.id, activeReport.week - 1, false);
+                        const currVol = activeReport.volumes[it.id] || 0;
+                        if (currVol > 0) inputCount++;
+                        prevRp += Math.min(it.volume, prevVol) * it.unitPrice;
+                        thisWeekRp += currVol * it.unitPrice;
+                      }
+
+                      const prevPct = segTotalRp > 0 ? (prevRp / segTotalRp) * 100 : 0;
+                      const addPct = segTotalRp > 0 ? (thisWeekRp / segTotalRp) * 100 : 0;
+
+                      return (
+                        <React.Fragment key={seg.code}>
+                          <tr className="border-b border-slate-100 hover:bg-slate-50/70">
+                            <td className="p-3 font-semibold text-slate-600">{seg.code}</td>
+                            <td className="p-3 font-medium text-slate-800">{seg.name}</td>
+                            <td className="p-3 text-right">{formatPercent(prevPct)}</td>
+                            <td className="p-3 text-center">
+                              {inputCount}/{filledSegItems.length}
+                            </td>
+                            <td className="p-3 text-right text-emerald-600 font-medium">
+                              +{formatPercent(addPct)}
+                            </td>
+                            <td className="p-3 text-right">
+                              <button
+                                onClick={() =>
+                                  setInspectSegment(inspectSegment === seg.code ? null : seg.code)
+                                }
+                                className="border border-slate-200 hover:bg-white px-3 py-1 rounded-lg font-medium"
+                              >
+                                {inspectSegment === seg.code ? "Tutup item" : "Lihat item"}
+                              </button>
+                            </td>
+                          </tr>
+
+                          {inspectSegment === seg.code && (
+                            <tr>
+                              <td colSpan={6} className="bg-slate-50 p-4 border-b border-slate-200">
+                                <div className="text-xs font-bold mb-2 text-slate-700">
+                                  Daftar Item Segmen {seg.code} · {seg.name}
+                                </div>
+                                <table className="w-full text-xs bg-white border border-slate-200 rounded-lg">
+                                  <thead className="bg-slate-100 text-slate-600">
+                                    <tr>
+                                      <th className="p-2">Kode</th>
+                                      <th className="p-2">Uraian Pekerjaan</th>
+                                      <th className="p-2 text-right">Vol HPS</th>
+                                      <th className="p-2">Sat</th>
+                                      <th className="p-2 text-right">s.d. Minggu Lalu</th>
+                                      <th className="p-2 text-right">Volume Minggu Ini</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    {segItems.map((it) => {
+                                      const prevVol = getCumulativeVolumeForItem(
+                                        it.id,
+                                        activeReport.week - 1,
+                                        false
+                                      );
+                                      const canEdit =
+                                        currentRole === "Kontraktor" &&
+                                        activeReport.status === "Draft" &&
+                                        it.volume > 0;
+                                      return (
+                                        <tr key={it.id} className="border-t border-slate-100">
+                                          <td className="p-2 font-mono">{it.code}</td>
+                                          <td className="p-2">{it.description}</td>
+                                          <td className="p-2 text-right">{it.volume}</td>
+                                          <td className="p-2">{it.unit}</td>
+                                          <td className="p-2 text-right">{prevVol}</td>
+                                          <td className="p-2 text-right">
+                                            {canEdit ? (
+                                              <input
+                                                type="number"
+                                                step="0.01"
+                                                min="0"
+                                                value={activeReport.volumes[it.id] || ""}
+                                                onChange={(e) =>
+                                                  handleUpdateWeeklyVolume(
+                                                    it.id,
+                                                    Number(e.target.value) || 0
+                                                  )
+                                                }
+                                                className="w-24 border border-slate-300 rounded px-2 py-1 text-right"
+                                              />
+                                            ) : (
+                                              <span className="text-slate-400">
+                                                {it.volume === 0
+                                                  ? "HPS 0"
+                                                  : activeReport.volumes[it.id] || 0}
+                                              </span>
+                                            )}
+                                          </td>
+                                        </tr>
+                                      );
+                                    })}
+                                  </tbody>
+                                </table>
+                              </td>
+                            </tr>
+                          )}
+                        </React.Fragment>
+                      );
+                    })}
+
+                    <tr className="bg-slate-50 font-bold text-slate-800 border-t-2 border-slate-200">
+                      <td className="p-3" />
+                      <td className="p-3">Total proyek</td>
+                      <td className="p-3 text-right">{formatPercent(overallRealizationPercent)}</td>
+                      <td className="p-3 text-center">
+                        {Object.values(activeReport.volumes).filter((v) => v > 0).length}
+                      </td>
+                      <td className="p-3 text-right">+0,000% → {formatPercent(overallRealizationPercent)}</td>
+                      <td className="p-3 text-right text-[11px] font-normal text-slate-500">
+                        rencana 100,00%
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="pt-2">
+                <h3 className="font-bold text-sm text-slate-800">Riwayat persetujuan</h3>
+                <ul className="list-disc list-inside text-xs text-slate-500 mt-1">
+                  {approvedWeeks.length === 0 ? (
+                    <li>Belum ada.</li>
+                  ) : (
+                    approvedWeeks.map((w) => (
+                      <li key={w.week}>Minggu ke-{w.week} telah disetujui oleh PPK.</li>
+                    ))
+                  )}
+                </ul>
+              </div>
+            </div>
+          )}
+
+          {/* ================= REALISASI FISIK ================= */}
+          {activeTab === "fisik" && (
+            <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-100 space-y-4">
+              <h2 className="text-lg font-bold text-slate-800">Realisasi fisik per segmen</h2>
+
+              <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 text-slate-500 uppercase border-b border-slate-200">
+                    <tr>
+                      <th className="p-3">Kode</th>
+                      <th className="p-3">Segmen</th>
+                      <th className="p-3 text-right">Nilai (Rp)</th>
+                      <th className="p-3 text-right">Bobot</th>
+                      <th className="p-3 text-right">Realisasi Fisik</th>
+                      <th className="p-3 text-center">Status</th>
+                      <th className="p-3 text-center">Kendala</th>
+                      <th className="p-3 text-right">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {segmentStats.map((seg) => (
+                      <tr key={seg.code} className="border-b border-slate-100 hover:bg-slate-50">
+                        <td className="p-3 font-semibold">{seg.code}</td>
+                        <td className="p-3">
+                          <div className="font-medium text-slate-800">{seg.name}</div>
+                          <div className="text-[11px] text-slate-400">{seg.itemCount} item</div>
+                        </td>
+                        <td className="p-3 text-right">{formatRupiah(seg.totalRp)}</td>
+                        <td className="p-3 text-right">{formatPercent(seg.weight)}</td>
+                        <td className="p-3 text-right font-bold">{formatPercent(seg.progress)}</td>
+                        <td className="p-3 text-center">
+                          <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 text-[11px] font-medium">
+                            {seg.statusLabel}
+                          </span>
+                        </td>
+                        <td className="p-3 text-center">
+                          {seg.openIssues > 0 ? `${seg.openIssues} aktif` : "–"}
+                        </td>
+                        <td className="p-3 text-right space-x-1.5">
+                          <button
+                            onClick={() => setActiveTab("dashboard")}
+                            className="border border-slate-200 px-2.5 py-1 rounded-lg hover:bg-white"
+                          >
+                            Kurva S
+                          </button>
+                          <button
+                            onClick={() => {
+                              setInspectSegment(seg.code);
+                              setActiveTab("mingguan");
+                            }}
+                            className="border border-slate-200 px-2.5 py-1 rounded-lg hover:bg-white"
+                          >
+                            Item
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* ================= PROGNOSIS KEUANGAN ================= */}
+          {activeTab === "prognosis" && (
+            <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-100 space-y-4">
+              <div>
+                <h2 className="text-lg font-bold text-slate-800">Prognosis keuangan</h2>
+                <p className="text-xs text-slate-500 mt-1">
+                  Rencana pencairan kontrak per tahap (termin). PPK mengisi tanggal dan persen kumulatif tiap tahap; tahap terakhir otomatis 100%. Rencana ini tampil sebagai garis hijau di kurva S.
+                </p>
+              </div>
+
+              <div className="border border-slate-200 rounded-xl p-5 space-y-4">
+                <div className="font-bold text-sm text-slate-800">
+                  {state.projectInfo.namaPaket} ·{" "}
+                  {formatMiliar(state.projectInfo.nilaiKontrak || totalHpsAmount)}
+                </div>
+
+                {state.termins.length === 0 ? (
+                  <p className="text-xs text-slate-500">Belum ada rencana pencairan.</p>
+                ) : (
+                  <table className="w-full text-xs border border-slate-200 rounded-lg">
+                    <thead className="bg-slate-50 text-slate-600">
+                      <tr>
+                        <th className="p-2.5 text-left">Tahap / Termin</th>
+                        <th className="p-2.5 text-left">Target Tanggal</th>
+                        <th className="p-2.5 text-right">Kumulatif (%)</th>
+                        <th className="p-2.5 text-right">Nilai Cair (Rp)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {state.termins.map((t) => (
+                        <tr key={t.id} className="border-t border-slate-100">
+                          <td className="p-2.5 font-medium">{t.stageName}</td>
+                          <td className="p-2.5">{t.targetDate || "-"}</td>
+                          <td className="p-2.5 text-right font-bold">{t.cumulativePercent}%</td>
+                          <td className="p-2.5 text-right">
+                            {formatRupiah(
+                              ((state.projectInfo.nilaiKontrak || totalHpsAmount) *
+                                t.cumulativePercent) /
+                                100
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+
+                {currentRole === "PPK" || currentRole === "Admin Sistem" ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 pt-2 text-xs">
+                    <input
+                      type="text"
+                      placeholder="Nama Termin (mis. Termin 1)"
+                      value={newTermin.stageName}
+                      onChange={(e) => setNewTermin({ ...newTermin, stageName: e.target.value })}
+                      className="border border-slate-300 rounded-lg p-2"
+                    />
+                    <input
+                      type="date"
+                      value={newTermin.targetDate}
+                      onChange={(e) => setNewTermin({ ...newTermin, targetDate: e.target.value })}
+                      className="border border-slate-300 rounded-lg p-2"
+                    />
+                    <input
+                      type="number"
+                      min="1"
+                      max="100"
+                      value={newTermin.cumulativePercent}
+                      onChange={(e) =>
+                        setNewTermin({ ...newTermin, cumulativePercent: Number(e.target.value) })
+                      }
+                      className="border border-slate-300 rounded-lg p-2"
+                    />
+                    <button
+                      onClick={() => {
+                        const created: TerminPlan = {
+                          id: `tr-${Date.now()}`,
+                          stageName: newTermin.stageName,
+                          targetDate: newTermin.targetDate,
+                          cumulativePercent: newTermin.cumulativePercent,
+                        };
+                        saveState((prev) => ({
+                          ...prev,
+                          termins: [...prev.termins, created],
+                          logs: addLog(`menambahkan rencana pencairan ${created.stageName}`, prev),
+                        }));
+                      }}
+                      className="bg-[#13294B] text-white font-semibold rounded-lg px-4 py-2"
+                    >
+                      + Tambah Tahap
+                    </button>
+                  </div>
+                ) : (
+                  <p className="text-xs text-slate-400">Hanya PPK / Admin yang bisa mengisi.</p>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* ================= REKAPITULASI & RIWAYAT ================= */}
+          {activeTab === "rekap" && (
+            <div className="space-y-4">
+              <div className="flex justify-between items-center">
+                <h2 className="text-lg font-bold text-slate-800">Rekapitulasi & riwayat</h2>
+                <button
+                  onClick={() => handlePrintPdf(`laporan progres minggu ke-${latestApprovedWeek}`)}
+                  className="no-print bg-[#13294B] text-white text-xs font-semibold px-4 py-2 rounded-lg flex items-center gap-1.5"
+                >
+                  <Printer className="w-3.5 h-3.5" /> Cetak / PDF laporan
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                <div className="lg:col-span-2 bg-white rounded-xl p-5 shadow-sm border border-slate-100 border-t-4 border-t-[#FDB913]">
+                  <h3 className="font-bold text-sm text-slate-800 mb-3">Rekap per bagian pekerjaan</h3>
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 text-slate-500 uppercase border-b border-slate-200">
+                      <tr>
+                        <th className="p-2.5">Bagian</th>
+                        <th className="p-2.5 text-center">Segmen</th>
+                        <th className="p-2.5 text-center">Item</th>
+                        <th className="p-2.5 text-right">Nilai</th>
+                        <th className="p-2.5 text-right">Bobot</th>
+                        <th className="p-2.5 text-right">Progres</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {[
+                        "A · Persiapan",
+                        "B · Penyelenggaraan Sistem Manajemen Keselamatan Konstruksi (SMKK)",
+                        "C · Saluran Segmen Bondowoso - Tidar - Galunggung",
+                        "D · Saluran Segmen Letjend Sutoyo - J.A Suprapto",
+                        "E · Lain-Lain",
+                      ].map((grp) => {
+                        const grpSegs = segmentStats.filter((s) => s.group === grp);
+                        const segCount = grpSegs.length;
+                        const itCount = grpSegs.reduce((s, x) => s + x.itemCount, 0);
+                        const valRp = grpSegs.reduce((s, x) => s + x.totalRp, 0);
+                        const weightPct = totalHpsAmount > 0 ? (valRp / totalHpsAmount) * 100 : 0;
+                        const progPct =
+                          valRp > 0
+                            ? grpSegs.reduce((s, x) => s + (x.progress / 100) * x.totalRp, 0) /
+                              valRp *
+                              100
+                            : 0;
+                        return (
+                          <tr key={grp} className="border-b border-slate-100">
+                            <td className="p-2.5 font-medium text-slate-800">{grp}</td>
+                            <td className="p-2.5 text-center">{segCount}</td>
+                            <td className="p-2.5 text-center">{itCount}</td>
+                            <td className="p-2.5 text-right">{formatMiliar(valRp)}</td>
+                            <td className="p-2.5 text-right">{formatPercent(weightPct)}</td>
+                            <td className="p-2.5 text-right">{formatPercent(progPct)}</td>
+                          </tr>
+                        );
+                      })}
+                      <tr className="font-bold bg-slate-50">
+                        <td className="p-2.5">Total</td>
+                        <td className="p-2.5 text-center">{SEGMENTS.length}</td>
+                        <td className="p-2.5 text-center">{state.hpsItems.length}</td>
+                        <td className="p-2.5 text-right">{formatMiliar(totalHpsAmount)}</td>
+                        <td className="p-2.5 text-right">100%</td>
+                        <td className="p-2.5 text-right">{formatPercent(overallRealizationPercent)}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="bg-white rounded-xl p-5 shadow-sm border border-slate-100">
+                  <h3 className="font-bold text-sm text-slate-800 mb-3">Riwayat perubahan</h3>
+                  <div className="space-y-3 text-xs max-h-96 overflow-y-auto">
+                    {state.logs.map((lg) => (
+                      <div key={lg.id} className="border-b border-slate-100 pb-2.5">
+                        <div className="text-slate-600">
+                          <span className="text-slate-400">{lg.timestamp}</span> ·{" "}
+                          <strong className="text-slate-800">{lg.actor}</strong> · {lg.action}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ================= MANAJEMEN PENGGUNA ================= */}
+          {activeTab === "pengguna" && (
+            <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-100 space-y-4">
+              <div>
+                <h2 className="text-lg font-bold text-slate-800">Manajemen pengguna</h2>
+                <p className="text-xs text-slate-500 mt-1">
+                  Kontraktor mengisi, konsultan supervisi memeriksa, PPK menyetujui, pimpinan memantau. Akun baru dibuat di Supabase (Authentication → Users) dan otomatis berperan Pimpinan. PPK atau Admin Sistem lalu mengubah perannya di tabel ini.
+                </p>
+              </div>
+
+              <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 text-slate-500 uppercase border-b border-slate-200">
+                    <tr>
+                      <th className="p-3">Nama</th>
+                      <th className="p-3">Username</th>
+                      <th className="p-3">Peran</th>
+                      <th className="p-3">Hak Akses</th>
+                      <th className="p-3">Kontak Notifikasi</th>
+                      <th className="p-3 text-right">Akun</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {state.users.map((u) => {
+                      const accessDesc: Record<UserRole, string> = {
+                        Pimpinan: "Lihat semua",
+                        Kontraktor: "Isi volume mingguan, lapor kendala",
+                        "Admin Sistem": "Kelola akun dan peran, lihat semua",
+                        PPK: "Setujui laporan, prognosis, atur peran",
+                        "Konsultan Supervisi": "Periksa laporan, tindak lanjut kendala",
+                      };
+                      return (
+                        <tr key={u.id} className="border-b border-slate-100">
+                          <td className="p-3 font-semibold text-slate-800">{u.name}</td>
+                          <td className="p-3 font-mono text-slate-600">{u.username}</td>
+                          <td className="p-3">
+                            <select
+                              value={u.role}
+                              onChange={(e) => {
+                                const newRole = e.target.value as UserRole;
+                                saveState((prev) => ({
+                                  ...prev,
+                                  users: prev.users.map((x) =>
+                                    x.id === u.id ? { ...x, role: newRole } : x
+                                  ),
+                                }));
+                              }}
+                              className="border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white font-medium"
+                            >
+                              <option value="Pimpinan">Pimpinan</option>
+                              <option value="Kontraktor">Kontraktor</option>
+                              <option value="Admin Sistem">Admin Sistem</option>
+                              <option value="PPK">PPK</option>
+                              <option value="Konsultan Supervisi">Konsultan Supervisi</option>
+                            </select>
+                          </td>
+                          <td className="p-3 text-slate-500">{accessDesc[u.role]}</td>
+                          <td className="p-3 space-y-1.5">
+                            <input
+                              type="email"
+                              placeholder="email@gmail.com"
+                              value={u.email}
+                              onChange={(e) =>
+                                saveState((prev) => ({
+                                  ...prev,
+                                  users: prev.users.map((x) =>
+                                    x.id === u.id ? { ...x, email: e.target.value } : x
+                                  ),
+                                }))
+                              }
+                              className="block w-full bg-slate-50 border border-slate-200 rounded px-2.5 py-1"
+                            />
+                            <input
+                              type="text"
+                              placeholder="No. WA, mis. 0812..."
+                              value={u.wa}
+                              onChange={(e) =>
+                                saveState((prev) => ({
+                                  ...prev,
+                                  users: prev.users.map((x) =>
+                                    x.id === u.id ? { ...x, wa: e.target.value } : x
+                                  ),
+                                }))
+                              }
+                              className="block w-full bg-slate-50 border border-slate-200 rounded px-2.5 py-1"
+                            />
+                          </td>
+                          <td className="p-3 text-right">
+                            <button
+                              onClick={() => alert(`Tautan reset password dikirim ke ${u.email || u.username}`)}
+                              className="border border-slate-200 hover:bg-slate-50 px-3 py-1.5 rounded-lg font-medium"
+                            >
+                              {u.role === "Admin Sistem" ? "Ganti password saya" : "Reset password"}
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* ================= MASTER DATA ================= */}
+          {activeTab === "master" && (
+            <div className="space-y-6">
+              <h2 className="text-lg font-bold text-slate-800">Master data</h2>
+
+              {/* Card 1: Info Proyek & Jadwal Rencana */}
+              <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-100 border-t-4 border-t-[#FDB913] space-y-5">
+                <div>
+                  <h3 className="font-bold text-base text-slate-800">Info proyek & jadwal rencana</h3>
+                  <p className="text-xs text-slate-500">
+                    Diisi PPK atau admin. Kosongkan bila data belum pasti; di dashboard akan tertulis &quot;Belum diisi&quot;.
+                  </p>
+                </div>
+
+                <div className="space-y-3 text-xs">
+                  <div>
+                    <label className="block font-semibold mb-1">Nama paket</label>
+                    <input
+                      type="text"
+                      value={state.projectInfo.namaPaket}
+                      onChange={(e) =>
+                        saveState((prev) => ({
+                          ...prev,
+                          projectInfo: { ...prev.projectInfo, namaPaket: e.target.value },
+                        }))
+                      }
+                      className="w-full bg-slate-100 border border-slate-200 rounded-lg p-2.5 font-semibold"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div>
+                      <label className="block font-semibold mb-1">Nomor kontrak</label>
+                      <input
+                        type="text"
+                        value={state.projectInfo.nomorKontrak}
+                        onChange={(e) =>
+                          saveState((prev) => ({
+                            ...prev,
+                            projectInfo: { ...prev.projectInfo, nomorKontrak: e.target.value },
+                          }))
+                        }
+                        className="w-full bg-slate-100 border border-slate-200 rounded-lg p-2.5"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold mb-1">Tanggal kontrak</label>
+                      <input
+                        type="date"
+                        value={state.projectInfo.tanggalKontrak}
+                        onChange={(e) =>
+                          saveState((prev) => ({
+                            ...prev,
+                            projectInfo: { ...prev.projectInfo, tanggalKontrak: e.target.value },
+                          }))
+                        }
+                        className="w-full bg-slate-100 border border-slate-200 rounded-lg p-2.5"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold mb-1">Nilai kontrak (Rp)</label>
+                      <input
+                        type="number"
+                        value={state.projectInfo.nilaiKontrak || ""}
+                        onChange={(e) =>
+                          saveState((prev) => ({
+                            ...prev,
+                            projectInfo: {
+                              ...prev.projectInfo,
+                              nilaiKontrak: Number(e.target.value) || 0,
+                            },
+                          }))
+                        }
+                        className="w-full bg-slate-100 border border-slate-200 rounded-lg p-2.5"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold mb-1">Kontraktor pelaksana</label>
+                      <input
+                        type="text"
+                        value={state.projectInfo.kontraktorPelaksana}
+                        onChange={(e) =>
+                          saveState((prev) => ({
+                            ...prev,
+                            projectInfo: {
+                              ...prev.projectInfo,
+                              kontraktorPelaksana: e.target.value,
+                            },
+                          }))
+                        }
+                        className="w-full bg-slate-100 border border-slate-200 rounded-lg p-2.5"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block font-semibold mb-1">Konsultan supervisi</label>
+                      <input
+                        type="text"
+                        value={state.projectInfo.konsultanSupervisi}
+                        onChange={(e) =>
+                          saveState((prev) => ({
+                            ...prev,
+                            projectInfo: {
+                              ...prev.projectInfo,
+                              konsultanSupervisi: e.target.value,
+                            },
+                          }))
+                        }
+                        className="w-full bg-slate-100 border border-slate-200 rounded-lg p-2.5"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold mb-1">PPK</label>
+                      <input
+                        type="text"
+                        value={state.projectInfo.ppk}
+                        onChange={(e) =>
+                          saveState((prev) => ({
+                            ...prev,
+                            projectInfo: { ...prev.projectInfo, ppk: e.target.value },
+                          }))
+                        }
+                        className="w-full bg-slate-100 border border-slate-200 rounded-lg p-2.5"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold mb-1">Satker</label>
+                      <input
+                        type="text"
+                        value={state.projectInfo.satker}
+                        onChange={(e) =>
+                          saveState((prev) => ({
+                            ...prev,
+                            projectInfo: { ...prev.projectInfo, satker: e.target.value },
+                          }))
+                        }
+                        className="w-full bg-slate-100 border border-slate-200 rounded-lg p-2.5"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold mb-1">Sumber dana / TA</label>
+                      <input
+                        type="text"
+                        value={state.projectInfo.sumberDana}
+                        onChange={(e) =>
+                          saveState((prev) => ({
+                            ...prev,
+                            projectInfo: { ...prev.projectInfo, sumberDana: e.target.value },
+                          }))
+                        }
+                        className="w-full bg-slate-100 border border-slate-200 rounded-lg p-2.5"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block font-semibold mb-1">Lokasi</label>
+                      <input
+                        type="text"
+                        value={state.projectInfo.lokasi}
+                        onChange={(e) =>
+                          saveState((prev) => ({
+                            ...prev,
+                            projectInfo: { ...prev.projectInfo, lokasi: e.target.value },
+                          }))
+                        }
+                        className="w-full bg-slate-100 border border-slate-200 rounded-lg p-2.5"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold mb-1">Tanggal SPMK (mulai)</label>
+                      <input
+                        type="date"
+                        value={state.projectInfo.tanggalSpmk}
+                        onChange={(e) =>
+                          saveState((prev) => ({
+                            ...prev,
+                            projectInfo: { ...prev.projectInfo, tanggalSpmk: e.target.value },
+                          }))
+                        }
+                        className="w-full bg-slate-100 border border-slate-200 rounded-lg p-2.5"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold mb-1">Masa pelaksanaan (hari kalender)</label>
+                      <input
+                        type="number"
+                        value={state.projectInfo.masaPelaksanaan || ""}
+                        onChange={(e) =>
+                          saveState((prev) => ({
+                            ...prev,
+                            projectInfo: {
+                              ...prev.projectInfo,
+                              masaPelaksanaan: Number(e.target.value) || 0,
+                            },
+                          }))
+                        }
+                        className="w-full bg-slate-100 border border-slate-200 rounded-lg p-2.5"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Jadwal Rencana Kurva S */}
+                <div className="pt-2 space-y-2 text-xs">
+                  <h4 className="font-bold text-slate-800">Jadwal rencana (kurva S rencana)</h4>
+                  <p className="text-slate-500">
+                    Persen <strong>kumulatif</strong> rencana fisik per minggu dari time schedule kontraktor, satu angka per baris (baris 1 = minggu ke-1). Angka harus naik dan diakhiri 100. Bisa juga unduh template, isi di Excel, lalu impor.
+                  </p>
+                  <textarea
+                    rows={5}
+                    placeholder={"contoh:\n0,8\n1,9\n3,5\n...\n100"}
+                    value={planText}
+                    onChange={(e) => setPlanText(e.target.value)}
+                    className="w-full bg-slate-100 border border-slate-200 rounded-xl p-3 font-mono"
+                  />
+
+                  <div className="flex flex-wrap justify-between items-center gap-2 pt-2">
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        onClick={handleDownloadPlanTemplate}
+                        className="border border-slate-300 bg-white hover:bg-slate-50 px-3.5 py-2 rounded-lg font-semibold"
+                      >
+                        Unduh template jadwal
+                      </button>
+                      <label className="border border-slate-300 bg-white hover:bg-slate-50 px-3.5 py-2 rounded-lg font-semibold cursor-pointer">
+                        Impor Excel jadwal
+                        <input
+                          type="file"
+                          accept=".xlsx,.xls"
+                          onChange={handleImportPlanExcel}
+                          className="hidden"
+                        />
+                      </label>
+                    </div>
+
+                    <button
+                      onClick={() => {
+                        const parsedCurve = planText
+                          .split(/\r?\n/)
+                          .map((line) => Number(line.trim().replace(",", ".")))
+                          .filter((n) => !isNaN(n) && n > 0);
+                        saveState((prev) => ({
+                          ...prev,
+                          planCurve: parsedCurve,
+                          logs: addLog("menyimpan info proyek dan jadwal rencana", prev),
+                        }));
+                        alert("Info proyek dan jadwal rencana berhasil disimpan!");
+                      }}
+                      className="bg-[#13294B] hover:bg-slate-800 text-white font-bold px-5 py-2.5 rounded-lg"
+                    >
+                      Simpan info proyek
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Card 2: Item Pekerjaan (HPS) */}
+              <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-100 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-3">
+                    <h3 className="font-bold text-base text-slate-800">Item pekerjaan (HPS)</h3>
+                    <span
+                      className={`text-xs font-semibold px-2.5 py-1 rounded-full flex items-center gap-1 ${
+                        state.hpsLocked
+                          ? "bg-rose-100 text-rose-700"
+                          : "bg-emerald-100 text-emerald-700"
+                      }`}
+                    >
+                      {state.hpsLocked ? (
+                        <>
+                          <Lock className="w-3 h-3" /> Terkunci
+                        </>
+                      ) : (
+                        <>
+                          <Unlock className="w-3 h-3" /> Terbuka
+                        </>
+                      )}
+                    </span>
+                    <span className="text-xs text-slate-500">
+                      Nilai total <strong className="text-sm text-slate-800">{formatRupiah(totalHpsAmount)}</strong> ·{" "}
+                      {state.hpsItems.length} item
+                    </span>
+                  </div>
+                </div>
+
+                <p className="text-xs text-slate-500">
+                  PPK atau Admin bisa mengimpor HPS dari Excel atau mengedit volume dan harga per item. HPS akan terkunci otomatis setelah laporan minggu ke-1 disetujui PPK.
+                </p>
+
+                <div className="flex flex-wrap gap-2 text-xs">
+                  <button
+                    onClick={handleDownloadHpsTemplate}
+                    className="border border-slate-300 bg-white hover:bg-slate-50 px-3.5 py-2 rounded-lg font-semibold flex items-center gap-1.5"
+                  >
+                    <Download className="w-3.5 h-3.5" /> Unduh Excel / template
+                  </button>
+
+                  {!state.hpsLocked && (
+                    <>
+                      <label className="border border-slate-300 bg-white hover:bg-slate-50 px-3.5 py-2 rounded-lg font-semibold flex items-center gap-1.5 cursor-pointer">
+                        <Upload className="w-3.5 h-3.5" /> Impor dari Excel
+                        <input
+                          type="file"
+                          accept=".xlsx,.xls"
+                          onChange={handleImportHpsExcel}
+                          className="hidden"
+                        />
+                      </label>
+
+                      <button
+                        onClick={() => setEditingHps(!editingHps)}
+                        className="bg-[#13294B] text-white font-semibold px-4 py-2 rounded-lg flex items-center gap-1.5"
+                      >
+                        {editingHps ? (
+                          <>
+                            <Save className="w-3.5 h-3.5 text-[#FDB913]" /> Selesai edit HPS
+                          </>
+                        ) : (
+                          <>
+                            <Edit3 className="w-3.5 h-3.5 text-[#FDB913]" /> Edit volume & harga
+                          </>
+                        )}
+                      </button>
+                    </>
+                  )}
+                </div>
+
+                <input
+                  type="text"
+                  placeholder="Cari uraian atau kode"
+                  value={hpsSearch}
+                  onChange={(e) => setHpsSearch(e.target.value)}
+                  className="w-full bg-slate-100 border border-slate-200 rounded-xl p-2.5 text-xs"
+                />
+
+                <div className="overflow-x-auto border border-slate-200 rounded-xl max-h-[600px]">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 text-slate-500 uppercase border-b border-slate-200 sticky top-0">
+                      <tr>
+                        <th className="p-3">Kode</th>
+                        <th className="p-3">Uraian</th>
+                        <th className="p-3 text-right">Volume</th>
+                        <th className="p-3">Sat</th>
+                        <th className="p-3 text-right">Harga Satuan</th>
+                        <th className="p-3 text-right">Jumlah</th>
+                        <th className="p-3 text-right">Bobot</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {SEGMENTS.map((seg) => {
+                        const segItems = state.hpsItems.filter(
+                          (it) =>
+                            it.segmentCode === seg.code &&
+                            (hpsSearch === "" ||
+                              it.code.toLowerCase().includes(hpsSearch.toLowerCase()) ||
+                              it.description.toLowerCase().includes(hpsSearch.toLowerCase()))
+                        );
+                        if (segItems.length === 0) return null;
+
+                        return (
+                          <React.Fragment key={seg.code}>
+                            <tr className="bg-slate-100/80 font-bold text-[#13294B]">
+                              <td colSpan={7} className="p-2.5">
+                                {seg.code} · {seg.name}
+                              </td>
+                            </tr>
+                            {segItems.map((it) => {
+                              const jumlah = it.volume * it.unitPrice;
+                              const bobot = totalHpsAmount > 0 ? (jumlah / totalHpsAmount) * 100 : 0;
+                              return (
+                                <tr key={it.id} className="border-b border-slate-100">
+                                  <td className="p-3 font-mono text-slate-600">{it.code}</td>
+                                  <td className="p-3">
+                                    <div className="text-slate-800">{it.description}</div>
+                                    {it.ahsp && (
+                                      <div className="text-[11px] text-slate-400">{it.ahsp}</div>
+                                    )}
+                                  </td>
+                                  <td className="p-3 text-right">
+                                    {editingHps ? (
+                                      <input
+                                        type="number"
+                                        step="0.01"
+                                        value={it.volume || ""}
+                                        onChange={(e) => {
+                                          const v = Number(e.target.value) || 0;
+                                          saveState((prev) => ({
+                                            ...prev,
+                                            hpsItems: prev.hpsItems.map((x) =>
+                                              x.id === it.id ? { ...x, volume: v } : x
+                                            ),
+                                          }));
+                                        }}
+                                        className="w-24 border border-slate-300 rounded px-2 py-1 text-right"
+                                      />
+                                    ) : (
+                                      it.volume.toFixed(2).replace(".", ",")
+                                    )}
+                                  </td>
+                                  <td className="p-3">{it.unit}</td>
+                                  <td className="p-3 text-right">
+                                    {editingHps ? (
+                                      <input
+                                        type="number"
+                                        value={it.unitPrice || ""}
+                                        onChange={(e) => {
+                                          const p = Number(e.target.value) || 0;
+                                          saveState((prev) => ({
+                                            ...prev,
+                                            hpsItems: prev.hpsItems.map((x) =>
+                                              x.id === it.id ? { ...x, unitPrice: p } : x
+                                            ),
+                                          }));
+                                        }}
+                                        className="w-32 border border-slate-300 rounded px-2 py-1 text-right"
+                                      />
+                                    ) : (
+                                      formatRupiah(it.unitPrice)
+                                    )}
+                                  </td>
+                                  <td className="p-3 text-right font-medium">{formatRupiah(jumlah)}</td>
+                                  <td className="p-3 text-right">{formatPercent(bobot, 3)}</td>
+                                </tr>
+                              );
+                            })}
+                          </React.Fragment>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+        </main>
+      </div>
+    </div>
+  );
+}
+
+function SidebarBtn({
+  active,
+  onClick,
+  icon,
+  label,
+}: {
+  active: boolean;
+  onClick: () => void;
+  icon: React.ReactNode;
+  label: string;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium transition ${
+        active
+          ? "bg-[#FDB913] text-[#13294B] font-bold shadow-sm"
+          : "text-slate-200 hover:bg-white/10"
+      }`}
+    >
+      {icon}
+      <span>{label}</span>
+    </button>
+  );
+}
