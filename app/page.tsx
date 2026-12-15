@@ -1357,7 +1357,7 @@ export default function MonitoringNufrepApp() {
                 active={activeTab === "mingguan"}
                 onClick={() => setActiveTab("mingguan")}
                 icon={<ClipboardCheck className="w-4 h-4" />}
-                label="Laporan mingguan"
+                label="Progres mingguan"
               />
               <SidebarBtn
                 active={activeTab === "fisik"}
@@ -1369,13 +1369,13 @@ export default function MonitoringNufrepApp() {
                 active={activeTab === "prognosis"}
                 onClick={() => setActiveTab("prognosis")}
                 icon={<Wallet className="w-4 h-4" />}
-                label="Prognosis keuangan"
+                label="Proyeksi anggaran"
               />
               <SidebarBtn
                 active={activeTab === "rekap"}
                 onClick={() => setActiveTab("rekap")}
                 icon={<History className="w-4 h-4" />}
-                label="Rekapitulasi & riwayat"
+                label="Rekapitulasi & Log aktivitas"
               />
             </div>
           </div>
@@ -1389,13 +1389,13 @@ export default function MonitoringNufrepApp() {
                 active={activeTab === "pengguna"}
                 onClick={() => setActiveTab("pengguna")}
                 icon={<Users className="w-4 h-4" />}
-                label="Manajemen pengguna"
+                label="Daftar pengguna"
               />
               <SidebarBtn
                 active={activeTab === "master"}
                 onClick={() => setActiveTab("master")}
                 icon={<Database className="w-4 h-4" />}
-                label="Master data"
+                label="Database proyek"
               />
             </div>
           </div>
