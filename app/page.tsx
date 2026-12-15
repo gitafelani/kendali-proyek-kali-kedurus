@@ -50,7 +50,7 @@ function PuLogoIcon({ className = "w-10 h-10" }: { className?: string }) {
       className={`${className} rounded-lg shadow shrink-0`}
       aria-label="Logo Kementerian Pekerjaan Umum"
     >
-      <rect x="0" y="0" width="100" height="100" fill="#FDB913" />
+      <rect x="0" y="0" width="100" height="100" fill="#C2410C" />
       <rect
         x="3"
         y="3"
@@ -694,13 +694,13 @@ export default function MonitoringNufrepApp() {
       actualPtsList.push(`${getX(rep.week)},${getY(pct)}`);
     });
     const lastActualPt = actualPtsList[actualPtsList.length - 1].split(",");
-    const actualPolyline = `<polyline fill="none" stroke="#13294B" stroke-width="2.5" points="${actualPtsList.join(
+    const actualPolyline = `<polyline fill="none" stroke="#27272A" stroke-width="2.5" points="${actualPtsList.join(
       " "
-    )}" /><circle cx="${lastActualPt[0]}" cy="${lastActualPt[1]}" r="4.5" fill="#13294B" /><text x="${
+    )}" /><circle cx="${lastActualPt[0]}" cy="${lastActualPt[1]}" r="4.5" fill="#27272A" /><text x="${
       Number(lastActualPt[0]) + 8
     }" y="${
       Number(lastActualPt[1]) - 6
-    }" font-size="11" font-weight="bold" fill="#13294B">${formatPercent(overallRealPct)}</text>`;
+    }" font-size="11" font-weight="bold" fill="#27272A">${formatPercent(overallRealPct)}</text>`;
 
     let terminPolyline = "";
     if (state.termins.length > 0) {
@@ -831,7 +831,7 @@ export default function MonitoringNufrepApp() {
             display: flex;
             align-items: center;
             gap: 14px;
-            border-bottom: 3px solid #13294B;
+            border-bottom: 3px solid #27272A;
             padding-bottom: 10px;
             margin-bottom: 14px;
           }
@@ -841,7 +841,7 @@ export default function MonitoringNufrepApp() {
           .kop-kementerian {
             font-size: 13px;
             font-weight: 800;
-            color: #13294B;
+            color: #27272A;
             letter-spacing: 0.3px;
           }
           .kop-ditjen {
@@ -861,7 +861,7 @@ export default function MonitoringNufrepApp() {
           .report-title {
             font-size: 14px;
             font-weight: 800;
-            color: #13294B;
+            color: #27272A;
             text-transform: uppercase;
             margin: 0;
           }
@@ -871,14 +871,14 @@ export default function MonitoringNufrepApp() {
             margin-top: 2px;
           }
           .section-bar {
-            background-color: #13294B;
+            background-color: #27272A;
             color: #FFFFFF;
             font-weight: 700;
             font-size: 11px;
             padding: 5px 10px;
             margin-top: 12px;
             margin-bottom: 6px;
-            border-left: 4px solid #FDB913;
+            border-left: 4px solid #C2410C;
           }
           .info-table {
             width: 100%;
@@ -918,7 +918,7 @@ export default function MonitoringNufrepApp() {
           .summary-card-val {
             font-size: 14px;
             font-weight: 800;
-            color: #13294B;
+            color: #27272A;
             margin-top: 2px;
           }
           .summary-note {
@@ -980,7 +980,7 @@ export default function MonitoringNufrepApp() {
       <body>
         <div class="kop-header">
           <svg viewBox="0 0 100 100" width="46" height="46" xmlns="http://www.w3.org/2000/svg">
-            <rect x="0" y="0" width="100" height="100" fill="#FDB913" />
+            <rect x="0" y="0" width="100" height="100" fill="#C2410C" />
             <rect x="3" y="3" width="94" height="94" fill="none" stroke="#001489" stroke-width="4.5" />
             <path d="M 21 8 H 58 V 55 C 58 67 66 74 75 74 C 83 74 88 68 88 59 H 93 V 92 H 57 C 57 79 47 70 35 70 C 23 70 14 79 14 92 H 7 V 57 H 21 C 38 57 50 45 50 32 C 50 20 39 13 21 13 Z" fill="#001489" />
           </svg>
@@ -1202,7 +1202,7 @@ export default function MonitoringNufrepApp() {
   // ---------------- LOGIN SCREEN ----------------
   if (authChecking) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#13294B] text-white text-sm">
+      <div className="min-h-screen flex items-center justify-center bg-[#27272A] text-white text-sm">
         Memeriksa sesi autentikasi...
       </div>
     );
@@ -1210,9 +1210,9 @@ export default function MonitoringNufrepApp() {
 
   if (!sessionEmail) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-[#13294B] via-[#1a3663] to-[#0e1f3a] p-4">
+      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-[#27272A] via-[#1a3663] to-[#0e1f3a] p-4">
         <div className="bg-white w-full max-w-md rounded-2xl shadow-2xl overflow-hidden">
-          <div className="bg-[#13294B] p-6 text-white border-b-4 border-[#FDB913]">
+          <div className="bg-[#27272A] p-6 text-white border-b-4 border-[#C2410C]">
             <div className="flex items-center gap-3">
               <PuLogoIcon className="w-11 h-11" />
               <div>
@@ -1246,7 +1246,7 @@ export default function MonitoringNufrepApp() {
                 placeholder="operator"
                 value={loginInput}
                 onChange={(e) => setLoginInput(e.target.value)}
-                className="w-full border border-slate-300 rounded-lg px-3 py-2.5 focus:outline-none focus:border-[#13294B]"
+                className="w-full border border-slate-300 rounded-lg px-3 py-2.5 focus:outline-none focus:border-[#27272A]"
               />
             </div>
 
@@ -1258,16 +1258,16 @@ export default function MonitoringNufrepApp() {
                 placeholder="••••••••"
                 value={loginPassword}
                 onChange={(e) => setLoginPassword(e.target.value)}
-                className="w-full border border-slate-300 rounded-lg px-3 py-2.5 focus:outline-none focus:border-[#13294B]"
+                className="w-full border border-slate-300 rounded-lg px-3 py-2.5 focus:outline-none focus:border-[#27272A]"
               />
             </div>
 
             <button
               type="submit"
               disabled={loginLoading}
-              className="w-full bg-[#13294B] hover:bg-slate-800 text-white font-bold text-xs py-3 rounded-lg transition flex items-center justify-center gap-2"
+              className="w-full bg-[#27272A] hover:bg-slate-800 text-white font-bold text-xs py-3 rounded-lg transition flex items-center justify-center gap-2"
             >
-              <ShieldCheck className="w-4 h-4 text-[#FDB913]" />
+              <ShieldCheck className="w-4 h-4 text-[#C2410C]" />
               {loginLoading ? "Memverifikasi akun..." : "Masuk Sistem"}
             </button>
           </form>
@@ -1312,13 +1312,13 @@ export default function MonitoringNufrepApp() {
   return (
     <div className="min-h-screen flex flex-col md:flex-row bg-[#F4F6F9]">
       {/* SIDEBAR */}
-      <aside className="w-full md:w-64 bg-[#13294B] text-white flex flex-col shrink-0 no-print">
+      <aside className="w-full md:w-64 bg-[#27272A] text-white flex flex-col shrink-0 no-print">
         <div className="p-5 border-b border-white/10">
           <div className="flex items-center gap-3">
             <PuLogoIcon className="w-10 h-10" />
             <div>
               <div className="font-bold text-lg leading-tight tracking-tight">Monitoring</div>
-              <div className="font-bold text-lg leading-tight text-[#FDB913]">NUFReP</div>
+              <div className="font-bold text-lg leading-tight text-[#C2410C]">NUFReP</div>
             </div>
           </div>
           <div className="mt-4 pt-3 border-t border-white/10">
@@ -1418,7 +1418,7 @@ export default function MonitoringNufrepApp() {
       {/* MAIN CONTENT */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* TOP FILTER BAR */}
-        <header className="bg-[#13294B] text-white px-4 py-3 flex flex-wrap items-center gap-2.5 border-b border-white/10 no-print">
+        <header className="bg-[#27272A] text-white px-4 py-3 flex flex-wrap items-center gap-2.5 border-b border-white/10 no-print">
           <span className="text-xs font-semibold text-slate-300 mr-1">Filter</span>
           <select className="bg-white text-slate-800 text-xs font-medium rounded-lg px-3 py-2 max-w-[220px] truncate">
             <option>{state.projectInfo.namaPaket}</option>
@@ -1475,7 +1475,7 @@ export default function MonitoringNufrepApp() {
               setSelectedSegment("ALL");
               setSelectedStatus("ALL");
             }}
-            className="bg-[#FDB913] hover:bg-amber-400 text-[#13294B] font-bold text-xs px-4 py-2 rounded-lg transition"
+            className="bg-[#C2410C] hover:bg-amber-400 text-[#27272A] font-bold text-xs px-4 py-2 rounded-lg transition"
           >
             Reset
           </button>
@@ -1485,7 +1485,7 @@ export default function MonitoringNufrepApp() {
         <div className="px-6 pt-4 pb-2 flex flex-wrap items-center justify-between gap-2">
           <div>
             <div className="text-xs text-slate-500">
-              <span className="underline text-[#13294B]">Monitoring NUFReP</span> /{" "}
+              <span className="underline text-[#27272A]">Monitoring NUFReP</span> /{" "}
               <span className="capitalize font-medium text-slate-700">{activeTab}</span>
             </div>
             <div
@@ -1516,7 +1516,7 @@ export default function MonitoringNufrepApp() {
           {activeTab === "dashboard" && (
             <>
               {/* Greeting Banner */}
-              <div className="bg-white rounded-xl p-5 shadow-sm border-l-4 border-[#FDB913]">
+              <div className="bg-white rounded-xl p-5 shadow-sm border-l-4 border-[#C2410C]">
                 <h1 className="text-lg font-bold text-slate-800">
                   {greetingText}, {currentDisplayName} 👋
                 </h1>
@@ -1597,7 +1597,7 @@ export default function MonitoringNufrepApp() {
                 <div className="mt-4 pt-3 border-t border-slate-100">
                   <button
                     onClick={() => setShowMoreContract(!showMoreContract)}
-                    className="text-xs font-semibold text-[#13294B] flex items-center gap-1 hover:underline"
+                    className="text-xs font-semibold text-[#27272A] flex items-center gap-1 hover:underline"
                   >
                     {showMoreContract ? (
                       <ChevronDown className="w-3.5 h-3.5" />
@@ -1791,7 +1791,7 @@ export default function MonitoringNufrepApp() {
                   </div>
                 </div>
 
-                <div className="bg-white rounded-xl p-5 shadow-sm border border-slate-100 border-t-4 border-t-[#FDB913]">
+                <div className="bg-white rounded-xl p-5 shadow-sm border border-slate-100 border-t-4 border-t-[#C2410C]">
                   <div className="flex justify-between items-center mb-3">
                     <h3 className="font-bold text-slate-800 text-sm">Kendala</h3>
                     <button
@@ -1799,7 +1799,7 @@ export default function MonitoringNufrepApp() {
                         setActiveTab("kendala");
                         setShowIssueForm(true);
                       }}
-                      className="bg-[#FDB913] text-[#13294B] font-bold text-xs px-2.5 py-1 rounded-lg"
+                      className="bg-[#C2410C] text-[#27272A] font-bold text-xs px-2.5 py-1 rounded-lg"
                     >
                       + Lapor
                     </button>
@@ -1835,7 +1835,7 @@ export default function MonitoringNufrepApp() {
                           key={st}
                           className={`px-2.5 py-1 rounded font-semibold ${
                             activeReport.status === st
-                              ? "bg-[#13294B] text-white"
+                              ? "bg-[#27272A] text-white"
                               : "bg-slate-100 text-slate-500"
                           }`}
                         >
@@ -1849,7 +1849,7 @@ export default function MonitoringNufrepApp() {
                   </div>
                   <button
                     onClick={() => setActiveTab("mingguan")}
-                    className="w-full mt-4 bg-[#13294B] hover:bg-slate-800 text-white font-semibold text-xs py-2.5 rounded-lg"
+                    className="w-full mt-4 bg-[#27272A] hover:bg-slate-800 text-white font-semibold text-xs py-2.5 rounded-lg"
                   >
                     Buka laporan mingguan
                   </button>
@@ -1894,7 +1894,7 @@ export default function MonitoringNufrepApp() {
                       </div>
                       <div className="col-span-5 sm:col-span-7 bg-slate-100 h-2.5 rounded-full overflow-hidden">
                         <div
-                          className="bg-[#13294B] h-full rounded-full transition-all"
+                          className="bg-[#27272A] h-full rounded-full transition-all"
                           style={{ width: `${Math.min(100, seg.progress)}%` }}
                         />
                       </div>
@@ -1923,7 +1923,7 @@ export default function MonitoringNufrepApp() {
                 </div>
                 <button
                   onClick={() => setShowIssueForm(!showIssueForm)}
-                  className="bg-[#FDB913] hover:bg-amber-400 text-[#13294B] font-bold text-xs px-4 py-2 rounded-lg flex items-center gap-1.5"
+                  className="bg-[#C2410C] hover:bg-amber-400 text-[#27272A] font-bold text-xs px-4 py-2 rounded-lg flex items-center gap-1.5"
                 >
                   <Plus className="w-4 h-4" /> Tambah Laporan AGHT
                 </button>
@@ -1994,7 +1994,7 @@ export default function MonitoringNufrepApp() {
                           setNewIssue({ ...newIssue, description: "" });
                           setShowIssueForm(false);
                         }}
-                        className="bg-[#13294B] text-white font-semibold px-4 rounded-lg"
+                        className="bg-[#27272A] text-white font-semibold px-4 rounded-lg"
                       >
                         Simpan
                       </button>
@@ -2098,7 +2098,7 @@ export default function MonitoringNufrepApp() {
                       key={st}
                       className={`px-3 py-1.5 rounded-lg font-semibold ${
                         activeReport.status === st
-                          ? "bg-[#13294B] text-white"
+                          ? "bg-[#27272A] text-white"
                           : "bg-slate-100 text-slate-500"
                       }`}
                     >
@@ -2112,7 +2112,7 @@ export default function MonitoringNufrepApp() {
                     activeReport.status === "Draft" && (
                       <button
                         onClick={() => handleReportTransition("Diajukan")}
-                        className="bg-[#FDB913] text-[#13294B] font-bold px-4 py-2 rounded-lg"
+                        className="bg-[#C2410C] text-[#27272A] font-bold px-4 py-2 rounded-lg"
                       >
                         Ajukan ke Konsultan Supervisi →
                       </button>
@@ -2563,7 +2563,7 @@ export default function MonitoringNufrepApp() {
                           logs: addLog(`menambahkan rencana pencairan ${created.stageName}`, prev),
                         }));
                       }}
-                      className="bg-[#13294B] text-white font-semibold rounded-lg px-4 py-2"
+                      className="bg-[#27272A] text-white font-semibold rounded-lg px-4 py-2"
                     >
                       + Tambah Tahap
                     </button>
@@ -2706,7 +2706,7 @@ export default function MonitoringNufrepApp() {
                                     ),
                                   }));
                                 }}
-                                className="w-full min-w-[200px] bg-slate-50 border border-slate-200 focus:bg-white focus:border-[#13294B] rounded-lg px-2.5 py-1.5 font-semibold text-slate-800"
+                                className="w-full min-w-[200px] bg-slate-50 border border-slate-200 focus:bg-white focus:border-[#27272A] rounded-lg px-2.5 py-1.5 font-semibold text-slate-800"
                               />
                             ) : (
                               <span className="font-semibold text-slate-800">{u.name}</span>
@@ -3038,7 +3038,7 @@ export default function MonitoringNufrepApp() {
                     }));
                     alert("Jadwal rencana (Kurva S) tersimpan!");
                   }}
-                  className="bg-[#13294B] text-white text-xs font-semibold px-4 py-2 rounded-lg"
+                  className="bg-[#27272A] text-white text-xs font-semibold px-4 py-2 rounded-lg"
                 >
                   Simpan jadwal rencana
                 </button>
@@ -3074,7 +3074,7 @@ export default function MonitoringNufrepApp() {
                     </label>
                     <button
                       onClick={() => setEditingHps(!editingHps)}
-                      className="bg-[#13294B] text-white px-3.5 py-1.5 rounded-lg font-semibold flex items-center gap-1"
+                      className="bg-[#27272A] text-white px-3.5 py-1.5 rounded-lg font-semibold flex items-center gap-1"
                     >
                       {editingHps ? (
                         <>
@@ -3199,7 +3199,7 @@ function SidebarBtn({
       onClick={onClick}
       className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium transition ${
         active
-          ? "bg-[#FDB913] text-[#13294B] font-bold shadow-sm"
+          ? "bg-[#C2410C] text-[#27272A] font-bold shadow-sm"
           : "text-slate-200 hover:bg-white/10"
       }`}
     >
