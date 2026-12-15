@@ -7,6 +7,7 @@ import {
   AlertTriangle,
   Camera,
   ClipboardCheck,
+  CloudRain,
   BarChart3,
   Wallet,
   History,
@@ -17,19 +18,20 @@ import {
   Printer,
   Upload,
   Plus,
-  CheckCircle2,
   Lock,
   Unlock,
   Search,
   MapPin,
   Edit3,
   Save,
+  ChevronRight,
+  ChevronDown,
+  ShieldCheck,
 } from "lucide-react";
 import { INITIAL_STATE, SEGMENTS } from "@/lib/initialData";
 import {
   NufrepAppState,
   UserRole,
-  HpsItem,
   IssueReport,
   PhotoReport,
   TerminPlan,
@@ -42,13 +44,21 @@ type MenuTab =
   | "kendala"
   | "foto"
   | "mingguan"
+  | "cuaca"
   | "fisik"
   | "prognosis"
   | "rekap"
   | "pengguna"
   | "master";
 
-const STORAGE_KEY = "nufrep_monitoring_state_v1";
+interface WeatherDay {
+  date: string;
+  tempMax: number;
+  tempMin: number;
+  precipProb: number;
+  precipSum: number;
+  weatherCode: number;
+}
 
 function formatRupiah(num: number): string {
   return new Intl.NumberFormat("id-ID", {
@@ -67,12 +77,33 @@ function formatPercent(num: number, digits = 2): string {
   return `${(num || 0).toFixed(digits).replace(".", ",")}%`;
 }
 
+function describeWeatherCode(code: number): string {
+  if (code === 0) return "Cerah";
+  if (code <= 3) return "Cerah Berawan";
+  if (code <= 48) return "Berkabut";
+  if (code <= 67) return "Hujan Ringan – Sedang";
+  if (code <= 82) return "Hujan Lebat";
+  return "Hujan Petir";
+}
+
 export default function MonitoringNufrepApp() {
+  // Auth states
+  const [authChecking, setAuthChecking] = useState(true);
+  const [sessionEmail, setSessionEmail] = useState<string | null>(null);
+  const [loginInput, setLoginInput] = useState("");
+  const [loginPassword, setLoginPassword] = useState("");
+  const [loginError, setLoginError] = useState("");
+  const [loginLoading, setLoginLoading] = useState(false);
+
+  // App state
   const [state, setState] = useState<NufrepAppState>(INITIAL_STATE);
   const [loaded, setLoaded] = useState(false);
-  const [syncMode, setSyncMode] = useState<"Supabase Cloud" | "LocalStorage">("LocalStorage");
+  const [isConnected, setIsConnected] = useState(false);
   const [activeTab, setActiveTab] = useState<MenuTab>("dashboard");
-  const [currentRole, setCurrentRole] = useState<UserRole>("Admin Sistem");
+  const [showMoreContract, setShowMoreContract] = useState(false);
+
+  // Weather state (Kali Kedurus, Surabaya: -7.3168, 112.6975)
+  const [weatherDays, setWeatherDays] = useState<WeatherDay[]>([]);
 
   // Filter bar states
   const [searchQuery, setSearchQuery] = useState("");
@@ -89,7 +120,7 @@ export default function MonitoringNufrepApp() {
   const [selectedWeek, setSelectedWeek] = useState<number>(1);
   const [inspectSegment, setInspectSegment] = useState<string | null>(null);
 
-  // Issue modal/form states
+  // Issue form states
   const [showIssueForm, setShowIssueForm] = useState(false);
   const [newIssue, setNewIssue] = useState({
     segmentCode: "C.1",
@@ -103,8 +134,8 @@ export default function MonitoringNufrepApp() {
     segmentCode: "C.1",
     stage: "Awal (0%)" as PhotoReport["stage"],
     caption: "",
-    lat: -7.9553,
-    lng: 112.6125,
+    lat: -7.3168,
+    lng: 112.6975,
   });
 
   // Termin form states
@@ -114,58 +145,142 @@ export default function MonitoringNufrepApp() {
     cumulativePercent: 20,
   });
 
-  // Load initial data from Supabase or LocalStorage
+  // 1. Check Supabase Auth Session
   useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) {
+      setAuthChecking(false);
+      return;
+    }
+
+    supabase.auth.getSession().then(({ data }) => {
+      setSessionEmail(data.session?.user?.email ?? null);
+      setAuthChecking(false);
+    });
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      setSessionEmail(session?.user?.email ?? null);
+    });
+
+    return () => subscription.unsubscribe();
+  }, []);
+
+  // 2. Load State from Supabase Cloud once authenticated
+  useEffect(() => {
+    if (!sessionEmail) return;
+
     async function initLoad() {
       if (isSupabaseConfigured && supabase) {
         const { data, error } = await supabase
           .from("nufrep_state")
           .select("*")
           .eq("id", "default_project")
-          .single();
+          .maybeSingle();
 
-        if (data && !error) {
-          const merged: NufrepAppState = {
-            projectInfo: { ...INITIAL_STATE.projectInfo, ...(data.project_info || {}) },
-            planCurve: data.plan_curve || [],
-            hpsLocked: Boolean(data.hps_locked),
-            hpsItems: data.hps_items?.length ? data.hps_items : INITIAL_STATE.hpsItems,
-            weeklyReports: data.weekly_reports?.length ? data.weekly_reports : INITIAL_STATE.weeklyReports,
-            issues: data.issues || [],
-            photos: data.photos || [],
-            termins: data.termins || [],
-            users: data.users?.length ? data.users : INITIAL_STATE.users,
-            logs: data.logs?.length ? data.logs : INITIAL_STATE.logs,
-          };
-          setState(merged);
-          setPlanText(merged.planCurve.join("\n"));
-          setSyncMode("Supabase Cloud");
-          setLoaded(true);
-          return;
+        if (!error) {
+          if (data) {
+            const merged: NufrepAppState = {
+              projectInfo: { ...INITIAL_STATE.projectInfo, ...(data.project_info || {}) },
+              planCurve: data.plan_curve || [],
+              hpsLocked: Boolean(data.hps_locked),
+              hpsItems: data.hps_items?.length ? data.hps_items : INITIAL_STATE.hpsItems,
+              weeklyReports: data.weekly_reports?.length
+                ? data.weekly_reports
+                : INITIAL_STATE.weeklyReports,
+              issues: data.issues || [],
+              photos: data.photos || [],
+              termins: data.termins || [],
+              users: data.users?.length ? data.users : INITIAL_STATE.users,
+              logs: data.logs?.length ? data.logs : INITIAL_STATE.logs,
+            };
+            setState(merged);
+            setPlanText(merged.planCurve.join("\n"));
+            setIsConnected(true);
+            setLoaded(true);
+            return;
+          } else {
+            await supabase.from("nufrep_state").upsert({
+              id: "default_project",
+              project_info: INITIAL_STATE.projectInfo,
+              plan_curve: INITIAL_STATE.planCurve,
+              hps_locked: INITIAL_STATE.hpsLocked,
+              hps_items: INITIAL_STATE.hpsItems,
+              weekly_reports: INITIAL_STATE.weeklyReports,
+              issues: INITIAL_STATE.issues,
+              photos: INITIAL_STATE.photos,
+              termins: INITIAL_STATE.termins,
+              users: INITIAL_STATE.users,
+              logs: INITIAL_STATE.logs,
+              updated_at: new Date().toISOString(),
+            });
+            setIsConnected(true);
+            setLoaded(true);
+            return;
+          }
         }
       }
-
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        try {
-          const parsed = JSON.parse(raw) as NufrepAppState;
-          setState(parsed);
-          setPlanText((parsed.planCurve || []).join("\n"));
-        } catch {
-          // fallback to INITIAL_STATE
-        }
-      }
-      setSyncMode("LocalStorage");
+      setIsConnected(false);
       setLoaded(true);
     }
+
     initLoad();
+  }, [sessionEmail]);
+
+  // 3. Fetch Surabaya (Kali Kedurus) Weather Forecast
+  useEffect(() => {
+    fetch(
+      "https://api.open-meteo.com/v1/forecast?latitude=-7.3168&longitude=112.6975&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max&timezone=Asia%2FJakarta"
+    )
+      .then((res) => res.json())
+      .then((json) => {
+        if (json?.daily?.time) {
+          const days: WeatherDay[] = json.daily.time.map((t: string, idx: number) => ({
+            date: t,
+            tempMax: json.daily.temperature_2m_max[idx],
+            tempMin: json.daily.temperature_2m_min[idx],
+            precipProb: json.daily.precipitation_probability_max[idx] ?? 0,
+            precipSum: json.daily.precipitation_sum[idx] ?? 0,
+            weatherCode: json.daily.weather_code[idx] ?? 0,
+          }));
+          setWeatherDays(days);
+        }
+      })
+      .catch(() => {});
   }, []);
 
-  // Persist changes
+  // Match logged-in user (supports both username@nufrep.local and email)
+  const currentUserRecord = useMemo(() => {
+    if (!sessionEmail) return null;
+    const cleanSession = sessionEmail.trim().toLowerCase();
+    const extractedUsername = cleanSession.endsWith("@nufrep.local")
+      ? cleanSession.replace("@nufrep.local", "")
+      : cleanSession;
+
+    const matched = state.users.find(
+      (u) =>
+        u.username.trim().toLowerCase() === extractedUsername ||
+        u.email.trim().toLowerCase() === cleanSession
+    );
+    if (matched) return matched;
+
+    return {
+      id: "auth-user",
+      name: extractedUsername,
+      username: extractedUsername,
+      role: "Pimpinan" as UserRole,
+      email: "",
+      wa: "",
+    };
+  }, [sessionEmail, state.users]);
+
+  const currentRole: UserRole = currentUserRecord?.role || "Pimpinan";
+  const currentDisplayName = currentUserRecord?.name || sessionEmail || "Pengguna";
+
+  // Persist changes to Supabase Cloud
   const saveState = async (updater: (prev: NufrepAppState) => NufrepAppState) => {
     setState((prev) => {
       const next = updater(prev);
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
       if (isSupabaseConfigured && supabase) {
         supabase
           .from("nufrep_state")
@@ -183,7 +298,9 @@ export default function MonitoringNufrepApp() {
             logs: next.logs,
             updated_at: new Date().toISOString(),
           })
-          .then();
+          .then(({ error }) => {
+            setIsConnected(!error);
+          });
       }
       return next;
     });
@@ -197,8 +314,7 @@ export default function MonitoringNufrepApp() {
     )}/${String(now.getFullYear()).slice(-2)}, ${String(now.getHours()).padStart(2, "0")}.${String(
       now.getMinutes()
     ).padStart(2, "0")}`;
-    const actorUser = prevState.users.find((u) => u.role === currentRole);
-    const actorLabel = `${currentRole} (${actorUser ? actorUser.name : currentRole})`;
+    const actorLabel = `${currentRole} (${currentDisplayName})`;
     return [
       { id: `log-${Date.now()}`, timestamp: ts, actor: actorLabel, action: actionText },
       ...prevState.logs,
@@ -232,7 +348,6 @@ export default function MonitoringNufrepApp() {
     return fields.filter(Boolean).length;
   }, [state.projectInfo]);
 
-  // Cumulative approved volumes up to a given week
   const getCumulativeVolumeForItem = (itemId: string, upToWeek: number, includeDraft = false) => {
     let sum = 0;
     for (const rep of state.weeklyReports) {
@@ -249,7 +364,8 @@ export default function MonitoringNufrepApp() {
       .sort((a, b) => a.week - b.week);
   }, [state.weeklyReports]);
 
-  const latestApprovedWeek = approvedWeeks.length > 0 ? approvedWeeks[approvedWeeks.length - 1].week : 0;
+  const latestApprovedWeek =
+    approvedWeeks.length > 0 ? approvedWeeks[approvedWeeks.length - 1].week : 0;
 
   const overallRealizationPercent = useMemo(() => {
     if (totalHpsAmount <= 0) return 0;
@@ -307,6 +423,36 @@ export default function MonitoringNufrepApp() {
     });
   }, [state.hpsItems, totalHpsAmount, latestApprovedWeek, state.issues, state.weeklyReports]);
 
+  // Login Handler (Username or Email)
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoginError("");
+    if (!isSupabaseConfigured || !supabase) {
+      setLoginError("Konfigurasi Supabase belum tersambung.");
+      return;
+    }
+    setLoginLoading(true);
+    const rawInput = loginInput.trim().toLowerCase();
+    const resolvedEmail = rawInput.includes("@") ? rawInput : `${rawInput}@nufrep.local`;
+
+    const { error } = await supabase.auth.signInWithPassword({
+      email: resolvedEmail,
+      password: loginPassword,
+    });
+    setLoginLoading(false);
+    if (error) {
+      setLoginError("Username atau kata sandi tidak sesuai.");
+    }
+  };
+
+  const handleLogout = async () => {
+    if (supabase) {
+      await supabase.auth.signOut();
+    }
+    setSessionEmail(null);
+    setLoaded(false);
+  };
+
   // Excel Handlers
   const handleDownloadHpsTemplate = () => {
     const rows = state.hpsItems.map((it) => ({
@@ -337,7 +483,9 @@ export default function MonitoringNufrepApp() {
       saveState((prev) => {
         const updatedItems = prev.hpsItems.map((it) => {
           const match = data.find(
-            (r) => String(r.KODE || "").trim() === it.code || String(r.URAIAN || "").trim() === it.description
+            (r) =>
+              String(r.KODE || "").trim() === it.code ||
+              String(r.URAIAN || "").trim() === it.description
           );
           if (match) {
             return {
@@ -427,7 +575,6 @@ export default function MonitoringNufrepApp() {
     setTimeout(() => window.print(), 150);
   };
 
-  // Current Weekly Report logic
   const activeReport =
     state.weeklyReports.find((r) => r.week === selectedWeek) ||
     state.weeklyReports[state.weeklyReports.length - 1];
@@ -437,7 +584,6 @@ export default function MonitoringNufrepApp() {
       const updatedReports = prev.weeklyReports.map((r) =>
         r.week === activeReport.week ? { ...r, status: nextStatus } : r
       );
-      // If approved, lock HPS and prepare next week draft
       let nextHpsLocked = prev.hpsLocked;
       if (nextStatus === "Disetujui") {
         nextHpsLocked = true;
@@ -466,13 +612,102 @@ export default function MonitoringNufrepApp() {
     }));
   };
 
-  if (!loaded) {
+  // ---------------- LOGIN SCREEN ----------------
+  if (authChecking) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#F4F6F9] text-slate-600">
-        Memuat Sistem Monitoring NUFReP...
+      <div className="min-h-screen flex items-center justify-center bg-[#13294B] text-white text-sm">
+        Memeriksa sesi autentikasi...
       </div>
     );
   }
+
+  if (!sessionEmail) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-[#13294B] via-[#1a3663] to-[#0e1f3a] p-4">
+        <div className="bg-white w-full max-w-md rounded-2xl shadow-2xl overflow-hidden">
+          <div className="bg-[#13294B] p-6 text-white border-b-4 border-[#FDB913]">
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 rounded-xl bg-[#FDB913] text-[#13294B] font-black flex items-center justify-center text-lg shadow">
+                PU
+              </div>
+              <div>
+                <div className="font-bold text-lg leading-tight">Monitoring NUFReP</div>
+                <div className="text-xs text-slate-300">
+                  Pengendali Banjir Kali Kedurus Di Kota Surabaya
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <form onSubmit={handleLogin} className="p-6 space-y-4">
+            <div>
+              <h1 className="text-base font-bold text-slate-800">Masuk ke Sistem Pengendalian</h1>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Masukkan username dan kata sandi akun proyek Anda.
+              </p>
+            </div>
+
+            {loginError && (
+              <div className="bg-rose-50 border border-rose-200 text-rose-700 text-xs p-3 rounded-lg">
+                {loginError}
+              </div>
+            )}
+
+            <div className="space-y-1 text-xs">
+              <label className="font-semibold text-slate-700">Username</label>
+              <input
+                type="text"
+                required
+                placeholder="operator"
+                value={loginInput}
+                onChange={(e) => setLoginInput(e.target.value)}
+                className="w-full border border-slate-300 rounded-lg px-3 py-2.5 focus:outline-none focus:border-[#13294B]"
+              />
+            </div>
+
+            <div className="space-y-1 text-xs">
+              <label className="font-semibold text-slate-700">Kata Sandi</label>
+              <input
+                type="password"
+                required
+                placeholder="••••••••"
+                value={loginPassword}
+                onChange={(e) => setLoginPassword(e.target.value)}
+                className="w-full border border-slate-300 rounded-lg px-3 py-2.5 focus:outline-none focus:border-[#13294B]"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={loginLoading}
+              className="w-full bg-[#13294B] hover:bg-slate-800 text-white font-bold text-xs py-3 rounded-lg transition flex items-center justify-center gap-2"
+            >
+              <ShieldCheck className="w-4 h-4 text-[#FDB913]" />
+              {loginLoading ? "Memverifikasi akun..." : "Masuk Sistem"}
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
+  if (!loaded) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#F4F6F9] text-slate-600 text-sm">
+        Menghubungkan ke database proyek...
+      </div>
+    );
+  }
+
+  const nowHour = new Date().getHours();
+  const greetingText =
+    nowHour < 11
+      ? "Selamat pagi"
+      : nowHour < 15
+      ? "Selamat siang"
+      : nowHour < 19
+      ? "Selamat sore"
+      : "Selamat malam";
 
   const todayFormatted = new Intl.DateTimeFormat("id-ID", {
     weekday: "long",
@@ -480,6 +715,8 @@ export default function MonitoringNufrepApp() {
     month: "long",
     year: "numeric",
   }).format(new Date());
+
+  const tomorrowWeather = weatherDays.length > 1 ? weatherDays[1] : null;
 
   const currentPlanTarget =
     latestApprovedWeek > 0 && state.planCurve[latestApprovedWeek - 1] !== undefined
@@ -504,9 +741,7 @@ export default function MonitoringNufrepApp() {
             </div>
           </div>
           <div className="mt-4 pt-3 border-t border-white/10">
-            <div className="font-semibold text-sm">
-              {state.users.find((u) => u.role === currentRole)?.name || "Operator Komputer"}
-            </div>
+            <div className="font-semibold text-sm">{currentDisplayName}</div>
             <div className="text-xs text-slate-300">{currentRole}</div>
           </div>
         </div>
@@ -548,6 +783,12 @@ export default function MonitoringNufrepApp() {
                 onClick={() => setActiveTab("mingguan")}
                 icon={<ClipboardCheck className="w-4 h-4" />}
                 label="Laporan mingguan"
+              />
+              <SidebarBtn
+                active={activeTab === "cuaca"}
+                onClick={() => setActiveTab("cuaca")}
+                icon={<CloudRain className="w-4 h-4" />}
+                label="Cuaca harian"
               />
               <SidebarBtn
                 active={activeTab === "fisik"}
@@ -592,35 +833,17 @@ export default function MonitoringNufrepApp() {
 
           <div>
             <div className="px-3 mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-              Simulasi Ganti Peran
+              Pengaturan umum
             </div>
-            <select
-              value={currentRole}
-              onChange={(e) => setCurrentRole(e.target.value as UserRole)}
-              className="w-full bg-white/10 text-white text-xs rounded-lg px-3 py-2 border border-white/20 focus:outline-none"
+            <button
+              onClick={handleLogout}
+              className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium text-slate-200 hover:bg-white/10 transition"
             >
-              <option value="Admin Sistem" className="text-slate-900">Admin Sistem (Operator)</option>
-              <option value="Kontraktor" className="text-slate-900">Kontraktor Pelaksana</option>
-              <option value="Konsultan Supervisi" className="text-slate-900">Konsultan Supervisi</option>
-              <option value="PPK" className="text-slate-900">PPK Sungai & Pantai II</option>
-              <option value="Pimpinan" className="text-slate-900">Pimpinan</option>
-            </select>
+              <LogOut className="w-4 h-4" />
+              <span>Keluar</span>
+            </button>
           </div>
         </nav>
-
-        <div className="p-3 border-t border-white/10">
-          <button
-            onClick={() => {
-              if (confirm("Reset semua data ke kondisi awal (0%)?")) {
-                localStorage.removeItem(STORAGE_KEY);
-                window.location.reload();
-              }
-            }}
-            className="w-full flex items-center gap-2.5 px-3 py-2 text-xs text-slate-300 hover:text-white hover:bg-white/10 rounded-lg transition"
-          >
-            <LogOut className="w-4 h-4" /> Reset Simulasi / Keluar
-          </button>
-        </div>
       </aside>
 
       {/* MAIN CONTENT */}
@@ -628,7 +851,7 @@ export default function MonitoringNufrepApp() {
         {/* TOP FILTER BAR */}
         <header className="bg-[#13294B] text-white px-4 py-3 flex flex-wrap items-center gap-2.5 border-b border-white/10 no-print">
           <span className="text-xs font-semibold text-slate-300 mr-1">Filter</span>
-          <select className="bg-white text-slate-800 text-xs font-medium rounded-lg px-3 py-2">
+          <select className="bg-white text-slate-800 text-xs font-medium rounded-lg px-3 py-2 max-w-[220px] truncate">
             <option>{state.projectInfo.namaPaket}</option>
           </select>
 
@@ -696,9 +919,17 @@ export default function MonitoringNufrepApp() {
               <span className="underline text-[#13294B]">Monitoring NUFReP</span> /{" "}
               <span className="capitalize font-medium text-slate-700">{activeTab}</span>
             </div>
-            <div className="flex items-center gap-1.5 mt-1 text-xs text-emerald-600 font-medium">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block" />
-              Tersambung ({syncMode})
+            <div
+              className={`flex items-center gap-1.5 mt-1 text-xs font-medium ${
+                isConnected ? "text-emerald-600" : "text-rose-600"
+              }`}
+            >
+              <span
+                className={`w-2 h-2 rounded-full inline-block ${
+                  isConnected ? "bg-emerald-500" : "bg-rose-500"
+                }`}
+              />
+              {isConnected ? "Tersambung" : "Koneksi terputus"}
             </div>
           </div>
 
@@ -718,7 +949,7 @@ export default function MonitoringNufrepApp() {
               {/* Greeting Banner */}
               <div className="bg-white rounded-xl p-5 shadow-sm border-l-4 border-[#FDB913]">
                 <h1 className="text-lg font-bold text-slate-800">
-                  Selamat pagi, {state.users.find((u) => u.role === currentRole)?.name || currentRole} 👋
+                  {greetingText}, {currentDisplayName} 👋
                 </h1>
                 <p className="text-xs text-slate-500 mt-0.5">
                   {currentRole} · {todayFormatted}
@@ -739,6 +970,15 @@ export default function MonitoringNufrepApp() {
                       className="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-1.5 rounded-lg border border-slate-200 font-medium"
                     >
                       📁 Info proyek / jadwal rencana belum lengkap →
+                    </button>
+                  )}
+                  {tomorrowWeather && (
+                    <button
+                      onClick={() => setActiveTab("cuaca")}
+                      className="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-1.5 rounded-lg border border-slate-200 font-medium"
+                    >
+                      🌧️ Besok kemungkinan hujan {tomorrowWeather.precipProb}% (
+                      {tomorrowWeather.precipSum.toFixed(1).replace(".", ",")} mm) →
                     </button>
                   )}
                 </div>
@@ -793,6 +1033,69 @@ export default function MonitoringNufrepApp() {
                     </div>
                   </div>
                 </div>
+
+                <div className="mt-4 pt-3 border-t border-slate-100">
+                  <button
+                    onClick={() => setShowMoreContract(!showMoreContract)}
+                    className="text-xs font-semibold text-[#13294B] flex items-center gap-1 hover:underline"
+                  >
+                    {showMoreContract ? (
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    ) : (
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    )}
+                    Lihat detail kontrak lainnya
+                  </button>
+
+                  {showMoreContract && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mt-3 text-xs bg-slate-50 p-4 rounded-lg">
+                      <div>
+                        <div className="text-slate-400">Tanggal kontrak</div>
+                        <div className="font-medium text-slate-700 mt-0.5">
+                          {state.projectInfo.tanggalKontrak || "Belum diisi"}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-slate-400">Nilai kontrak</div>
+                        <div className="font-medium text-slate-700 mt-0.5">
+                          {state.projectInfo.nilaiKontrak > 0
+                            ? formatRupiah(state.projectInfo.nilaiKontrak)
+                            : "Belum diisi"}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-slate-400">Konsultan supervisi</div>
+                        <div className="font-medium text-slate-700 mt-0.5">
+                          {state.projectInfo.konsultanSupervisi || "Belum diisi"}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-slate-400">PPK</div>
+                        <div className="font-medium text-slate-700 mt-0.5">
+                          {state.projectInfo.ppk || "Belum diisi"}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-slate-400">Satker</div>
+                        <div className="font-medium text-slate-700 mt-0.5">
+                          {state.projectInfo.satker || "Belum diisi"}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-slate-400">Sumber dana / TA</div>
+                        <div className="font-medium text-slate-700 mt-0.5">
+                          {state.projectInfo.sumberDana || "Belum diisi"}
+                        </div>
+                      </div>
+                      <div className="sm:col-span-2">
+                        <div className="text-slate-400">Lokasi</div>
+                        <div className="font-medium text-slate-700 mt-0.5">
+                          {state.projectInfo.lokasi || "Belum diisi"}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
 
               {/* Deviation Card */}
@@ -813,8 +1116,8 @@ export default function MonitoringNufrepApp() {
                       {formatPercent(deviationPercent)}
                     </span>
                     <span className="text-xs text-slate-500">
-                      (Realisasi {formatPercent(overallRealizationPercent)} vs Rencana Minggu ke-{latestApprovedWeek}{" "}
-                      {formatPercent(currentPlanTarget || 0)})
+                      (Realisasi {formatPercent(overallRealizationPercent)} vs Rencana Minggu ke-
+                      {latestApprovedWeek} {formatPercent(currentPlanTarget || 0)})
                     </span>
                   </div>
                 )}
@@ -846,7 +1149,9 @@ export default function MonitoringNufrepApp() {
                     </div>
                     <div className="bg-amber-50/70 rounded-lg p-3">
                       <div className="text-[11px] text-amber-800">Minggu disetujui</div>
-                      <div className="text-lg font-bold text-slate-800 mt-1">M{latestApprovedWeek}</div>
+                      <div className="text-lg font-bold text-slate-800 mt-1">
+                        M{latestApprovedWeek}
+                      </div>
                     </div>
                   </div>
                   <p className="text-[11px] text-slate-500 mt-3">
@@ -878,7 +1183,7 @@ export default function MonitoringNufrepApp() {
                       </div>
                     </div>
                     <div className="bg-amber-50/70 rounded-lg p-3">
-                      <div className="text-[11px] text-amber-800">Dalam 14 segmen</div>
+                      <div className="text-[11px] text-amber-800">Dalam {SEGMENTS.length} segmen</div>
                       <div className="text-base font-bold text-slate-800 mt-1">
                         {state.hpsItems.length} item
                       </div>
@@ -1088,6 +1393,47 @@ export default function MonitoringNufrepApp() {
             </>
           )}
 
+          {/* ================= CUACA HARIAN ================= */}
+          {activeTab === "cuaca" && (
+            <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-100 space-y-4">
+              <div>
+                <h2 className="text-lg font-bold text-slate-800">
+                  Prakiraan Cuaca Harian · Kali Kedurus, Kota Surabaya
+                </h2>
+                <p className="text-xs text-slate-500 mt-1">
+                  Data prakiraan cuaca 7 hari ke depan sebagai acuan pengendalian jadwal pengecoran, galian saluran, dan pekerjaan fisik lapangan.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                {weatherDays.map((d, idx) => (
+                  <div
+                    key={d.date}
+                    className={`p-4 rounded-xl border ${
+                      d.precipProb >= 70
+                        ? "bg-amber-50/60 border-amber-200"
+                        : "bg-slate-50 border-slate-200"
+                    }`}
+                  >
+                    <div className="text-xs font-bold text-slate-700">
+                      {idx === 0 ? "Hari Ini" : idx === 1 ? "Besok" : d.date}
+                    </div>
+                    <div className="text-[11px] text-slate-400">{d.date}</div>
+                    <div className="text-sm font-bold text-[#13294B] mt-2">
+                      {describeWeatherCode(d.weatherCode)}
+                    </div>
+                    <div className="text-xs text-slate-600 mt-1">
+                      Suhu: {d.tempMin}°C – {d.tempMax}°C
+                    </div>
+                    <div className="text-xs font-semibold text-sky-700 mt-1">
+                      Peluang hujan: {d.precipProb}% ({d.precipSum.toFixed(1).replace(".", ",")} mm)
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* ================= LAPORAN KENDALA ================= */}
           {activeTab === "kendala" && (
             <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-100 space-y-4">
@@ -1163,7 +1509,10 @@ export default function MonitoringNufrepApp() {
                           saveState((prev) => ({
                             ...prev,
                             issues: [created, ...prev.issues],
-                            logs: addLog(`melaporkan kendala (${created.category}) pada segmen ${created.segmentCode}`, prev),
+                            logs: addLog(
+                              `melaporkan kendala (${created.category}) pada segmen ${created.segmentCode}`,
+                              prev
+                            ),
                           }));
                           setNewIssue({ ...newIssue, description: "" });
                           setShowIssueForm(false);
@@ -1241,16 +1590,17 @@ export default function MonitoringNufrepApp() {
               <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-100">
                 <h2 className="text-lg font-bold text-slate-800">Laporan foto lapangan</h2>
                 <p className="text-xs text-slate-500 mt-1">
-                  Foto pekerjaan beserta titik koordinatnya. Kontraktor dan konsultan supervisi mengunggah; semua pengguna bisa melihat. Titik lokasi wajib diambil dari GPS HP di lapangan saat laporan dibuat.
+                  Foto pekerjaan beserta titik koordinatnya. Kontraktor dan konsultan supervisi mengunggah; semua pengguna bisa melihat.
                 </p>
 
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mt-5">
-                  {/* Left: Upload box */}
                   <div className="border-t-4 border-[#FDB913] bg-slate-50 p-4 rounded-xl space-y-3">
                     <h3 className="font-bold text-sm text-slate-800">Unggah foto</h3>
-                    {currentRole !== "Kontraktor" && currentRole !== "Konsultan Supervisi" ? (
+                    {currentRole !== "Kontraktor" &&
+                    currentRole !== "Konsultan Supervisi" &&
+                    currentRole !== "Admin Sistem" ? (
                       <p className="text-xs text-slate-600">
-                        Hanya Kontraktor dan Konsultan Supervisi yang bisa mengunggah laporan foto. Peran Anda ({currentRole}) bisa melihat dan membuka semua foto. (Ganti peran di menu kiri untuk simulasi unggah).
+                        Hanya Kontraktor dan Konsultan Supervisi yang bisa mengunggah laporan foto. Peran Anda ({currentRole}) dapat melihat semua foto.
                       </p>
                     ) : (
                       <div className="space-y-2.5 text-xs">
@@ -1289,7 +1639,7 @@ export default function MonitoringNufrepApp() {
                           <label className="block font-semibold mb-1">Keterangan Foto</label>
                           <input
                             type="text"
-                            placeholder="Contoh: Galian saluran STA 0+100 Jl. Bondowoso"
+                            placeholder="Contoh: Pemancangan sheet pile Kali Kedurus STA 0+200"
                             value={newPhoto.caption}
                             onChange={(e) => setNewPhoto({ ...newPhoto, caption: e.target.value })}
                             className="w-full bg-white border border-slate-300 rounded-lg p-2"
@@ -1329,7 +1679,7 @@ export default function MonitoringNufrepApp() {
                               caption: newPhoto.caption || `Dokumentasi ${newPhoto.segmentCode}`,
                               lat: newPhoto.lat,
                               lng: newPhoto.lng,
-                              uploader: currentRole,
+                              uploader: currentDisplayName,
                               imageUrl: `https://placehold.co/600x400/13294B/FDB913?text=Foto+${newPhoto.segmentCode}+(${encodeURIComponent(
                                 newPhoto.stage
                               )})`,
@@ -1349,9 +1699,10 @@ export default function MonitoringNufrepApp() {
                     )}
                   </div>
 
-                  {/* Right: Peta Titik Pekerjaan Kali Kedurus Kota Surabaya */}
                   <div className="space-y-2">
-                    <h3 className="font-bold text-sm text-slate-800">Peta titik pekerjaan (Kali Kedurus, Kota Surabaya)</h3>
+                    <h3 className="font-bold text-sm text-slate-800">
+                      Peta titik pekerjaan (Kali Kedurus, Kota Surabaya)
+                    </h3>
                     <div className="rounded-xl overflow-hidden border border-slate-200 h-64 bg-slate-100 relative">
                       <iframe
                         title="Peta Kali Kedurus Kota Surabaya"
@@ -1414,7 +1765,6 @@ export default function MonitoringNufrepApp() {
                 </button>
               </div>
 
-              {/* Workflow Status Pills */}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex gap-1.5 text-xs">
                   {(["Draft", "Diajukan", "Diperiksa", "Disetujui"] as const).map((st) => (
@@ -1431,38 +1781,40 @@ export default function MonitoringNufrepApp() {
                   ))}
                 </div>
 
-                {/* Role-Based Action Buttons */}
                 <div className="flex gap-2 text-xs no-print">
-                  {currentRole === "Kontraktor" && activeReport.status === "Draft" && (
-                    <button
-                      onClick={() => handleReportTransition("Diajukan")}
-                      className="bg-[#FDB913] text-[#13294B] font-bold px-4 py-2 rounded-lg"
-                    >
-                      Ajukan ke Konsultan Supervisi →
-                    </button>
-                  )}
-                  {currentRole === "Konsultan Supervisi" && activeReport.status === "Diajukan" && (
-                    <button
-                      onClick={() => handleReportTransition("Diperiksa")}
-                      className="bg-sky-600 text-white font-bold px-4 py-2 rounded-lg"
-                    >
-                      Selesai Diperiksa (Teruskan ke PPK) →
-                    </button>
-                  )}
-                  {currentRole === "PPK" && activeReport.status === "Diperiksa" && (
-                    <button
-                      onClick={() => handleReportTransition("Disetujui")}
-                      className="bg-emerald-600 text-white font-bold px-4 py-2 rounded-lg"
-                    >
-                      ✓ Setujui Laporan Minggu ke-{activeReport.week}
-                    </button>
-                  )}
+                  {(currentRole === "Kontraktor" || currentRole === "Admin Sistem") &&
+                    activeReport.status === "Draft" && (
+                      <button
+                        onClick={() => handleReportTransition("Diajukan")}
+                        className="bg-[#FDB913] text-[#13294B] font-bold px-4 py-2 rounded-lg"
+                      >
+                        Ajukan ke Konsultan Supervisi →
+                      </button>
+                    )}
+                  {(currentRole === "Konsultan Supervisi" || currentRole === "Admin Sistem") &&
+                    activeReport.status === "Diajukan" && (
+                      <button
+                        onClick={() => handleReportTransition("Diperiksa")}
+                        className="bg-sky-600 text-white font-bold px-4 py-2 rounded-lg"
+                      >
+                        Selesai Diperiksa (Teruskan ke PPK) →
+                      </button>
+                    )}
+                  {(currentRole === "PPK" || currentRole === "Admin Sistem") &&
+                    activeReport.status === "Diperiksa" && (
+                      <button
+                        onClick={() => handleReportTransition("Disetujui")}
+                        className="bg-emerald-600 text-white font-bold px-4 py-2 rounded-lg"
+                      >
+                        ✓ Setujui Laporan Minggu ke-{activeReport.week}
+                      </button>
+                    )}
                 </div>
               </div>
 
               {totalHpsAmount === 0 && (
                 <div className="bg-amber-50 border border-amber-200 rounded-xl p-3.5 text-xs text-amber-900">
-                  <strong>Volume belum bisa diisi: volume HPS semua item masih kosong (0).</strong> Kolom &quot;Minggu ini&quot; hanya muncul untuk item yang volume HPS-nya sudah diisi, karena progres dihitung dari volume HPS. Isi volume di{" "}
+                  <strong>Volume belum bisa diisi: volume HPS semua item masih kosong (0).</strong> Isi volume di{" "}
                   <button
                     onClick={() => setActiveTab("master")}
                     className="bg-white border border-amber-300 font-semibold px-2.5 py-1 rounded ml-1"
@@ -1477,7 +1829,6 @@ export default function MonitoringNufrepApp() {
                 Anda masuk sebagai <strong>{currentRole}</strong>. Isian hanya bisa diubah kontraktor saat status Draft.
               </p>
 
-              {/* Segment Table */}
               <div className="overflow-x-auto border border-slate-200 rounded-xl">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 text-slate-500 uppercase border-b border-slate-200">
@@ -1560,7 +1911,7 @@ export default function MonitoringNufrepApp() {
                                         false
                                       );
                                       const canEdit =
-                                        currentRole === "Kontraktor" &&
+                                        (currentRole === "Kontraktor" || currentRole === "Admin Sistem") &&
                                         activeReport.status === "Draft" &&
                                         it.volume > 0;
                                       return (
@@ -1612,7 +1963,9 @@ export default function MonitoringNufrepApp() {
                       <td className="p-3 text-center">
                         {Object.values(activeReport.volumes).filter((v) => v > 0).length}
                       </td>
-                      <td className="p-3 text-right">+0,000% → {formatPercent(overallRealizationPercent)}</td>
+                      <td className="p-3 text-right">
+                        +0,000% → {formatPercent(overallRealizationPercent)}
+                      </td>
                       <td className="p-3 text-right text-[11px] font-normal text-slate-500">
                         rencana 100,00%
                       </td>
@@ -1705,7 +2058,7 @@ export default function MonitoringNufrepApp() {
               <div>
                 <h2 className="text-lg font-bold text-slate-800">Prognosis keuangan</h2>
                 <p className="text-xs text-slate-500 mt-1">
-                  Rencana pencairan kontrak per tahap (termin). PPK mengisi tanggal dan persen kumulatif tiap tahap; tahap terakhir otomatis 100%. Rencana ini tampil sebagai garis hijau di kurva S.
+                  Rencana pencairan kontrak per tahap (termin). PPK mengisi tanggal dan persen kumulatif tiap tahap; tahap terakhir otomatis 100%.
                 </p>
               </div>
 
@@ -1825,13 +2178,7 @@ export default function MonitoringNufrepApp() {
                       </tr>
                     </thead>
                     <tbody>
-                      {[
-                        "A · Persiapan",
-                        "B · Penyelenggaraan Sistem Manajemen Keselamatan Konstruksi (SMKK)",
-                        "C · Saluran Segmen Bondowoso - Tidar - Galunggung",
-                        "D · Saluran Segmen Letjend Sutoyo - J.A Suprapto",
-                        "E · Lain-Lain",
-                      ].map((grp) => {
+                      {Array.from(new Set(SEGMENTS.map((s) => s.group))).map((grp) => {
                         const grpSegs = segmentStats.filter((s) => s.group === grp);
                         const segCount = grpSegs.length;
                         const itCount = grpSegs.reduce((s, x) => s + x.itemCount, 0);
@@ -1839,8 +2186,8 @@ export default function MonitoringNufrepApp() {
                         const weightPct = totalHpsAmount > 0 ? (valRp / totalHpsAmount) * 100 : 0;
                         const progPct =
                           valRp > 0
-                            ? grpSegs.reduce((s, x) => s + (x.progress / 100) * x.totalRp, 0) /
-                              valRp *
+                            ? (grpSegs.reduce((s, x) => s + (x.progress / 100) * x.totalRp, 0) /
+                                valRp) *
                               100
                             : 0;
                         return (
@@ -1889,7 +2236,7 @@ export default function MonitoringNufrepApp() {
               <div>
                 <h2 className="text-lg font-bold text-slate-800">Manajemen pengguna</h2>
                 <p className="text-xs text-slate-500 mt-1">
-                  Kontraktor mengisi, konsultan supervisi memeriksa, PPK menyetujui, pimpinan memantau. Akun baru dibuat di Supabase (Authentication → Users) dan otomatis berperan Pimpinan. PPK atau Admin Sistem lalu mengubah perannya di tabel ini.
+                  Kontraktor mengisi, konsultan supervisi memeriksa, PPK menyetujui, pimpinan memantau. Akun baru dibuat di Supabase (Authentication → Users) dengan format username@nufrep.local.
                 </p>
               </div>
 
@@ -1921,6 +2268,7 @@ export default function MonitoringNufrepApp() {
                           <td className="p-3">
                             <select
                               value={u.role}
+                              disabled={currentRole !== "Admin Sistem" && currentRole !== "PPK"}
                               onChange={(e) => {
                                 const newRole = e.target.value as UserRole;
                                 saveState((prev) => ({
@@ -1972,7 +2320,14 @@ export default function MonitoringNufrepApp() {
                           </td>
                           <td className="p-3 text-right">
                             <button
-                              onClick={() => alert(`Tautan reset password dikirim ke ${u.email || u.username}`)}
+                              onClick={async () => {
+                                if (!u.email || !supabase) {
+                                  alert("Isi alamat email notifikasi pengguna terlebih dahulu.");
+                                  return;
+                                }
+                                await supabase.auth.resetPasswordForEmail(u.email);
+                                alert(`Tautan atur ulang kata sandi dikirim ke ${u.email}`);
+                              }}
                               className="border border-slate-200 hover:bg-slate-50 px-3 py-1.5 rounded-lg font-medium"
                             >
                               {u.role === "Admin Sistem" ? "Ganti password saya" : "Reset password"}
@@ -1992,7 +2347,6 @@ export default function MonitoringNufrepApp() {
             <div className="space-y-6">
               <h2 className="text-lg font-bold text-slate-800">Master data</h2>
 
-              {/* Card 1: Info Proyek & Jadwal Rencana */}
               <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-100 border-t-4 border-t-[#FDB913] space-y-5">
                 <div>
                   <h3 className="font-bold text-base text-slate-800">Info proyek & jadwal rencana</h3>
@@ -2170,7 +2524,9 @@ export default function MonitoringNufrepApp() {
                       />
                     </div>
                     <div>
-                      <label className="block font-semibold mb-1">Masa pelaksanaan (hari kalender)</label>
+                      <label className="block font-semibold mb-1">
+                        Masa pelaksanaan (hari kalender)
+                      </label>
                       <input
                         type="number"
                         value={state.projectInfo.masaPelaksanaan || ""}
@@ -2189,11 +2545,10 @@ export default function MonitoringNufrepApp() {
                   </div>
                 </div>
 
-                {/* Jadwal Rencana Kurva S */}
                 <div className="pt-2 space-y-2 text-xs">
                   <h4 className="font-bold text-slate-800">Jadwal rencana (kurva S rencana)</h4>
                   <p className="text-slate-500">
-                    Persen <strong>kumulatif</strong> rencana fisik per minggu dari time schedule kontraktor, satu angka per baris (baris 1 = minggu ke-1). Angka harus naik dan diakhiri 100. Bisa juga unduh template, isi di Excel, lalu impor.
+                    Persen <strong>kumulatif</strong> rencana fisik per minggu dari time schedule kontraktor, satu angka per baris (baris 1 = minggu ke-1). Angka harus naik dan diakhiri 100.
                   </p>
                   <textarea
                     rows={5}
@@ -2233,7 +2588,7 @@ export default function MonitoringNufrepApp() {
                           planCurve: parsedCurve,
                           logs: addLog("menyimpan info proyek dan jadwal rencana", prev),
                         }));
-                        alert("Info proyek dan jadwal rencana berhasil disimpan!");
+                        alert("Info proyek dan jadwal rencana berhasil disimpan ke Cloud!");
                       }}
                       className="bg-[#13294B] hover:bg-slate-800 text-white font-bold px-5 py-2.5 rounded-lg"
                     >
@@ -2266,15 +2621,14 @@ export default function MonitoringNufrepApp() {
                       )}
                     </span>
                     <span className="text-xs text-slate-500">
-                      Nilai total <strong className="text-sm text-slate-800">{formatRupiah(totalHpsAmount)}</strong> ·{" "}
-                      {state.hpsItems.length} item
+                      Nilai total{" "}
+                      <strong className="text-sm text-slate-800">
+                        {formatRupiah(totalHpsAmount)}
+                      </strong>{" "}
+                      · {state.hpsItems.length} item
                     </span>
                   </div>
                 </div>
-
-                <p className="text-xs text-slate-500">
-                  PPK atau Admin bisa mengimpor HPS dari Excel atau mengedit volume dan harga per item. HPS akan terkunci otomatis setelah laporan minggu ke-1 disetujui PPK.
-                </p>
 
                 <div className="flex flex-wrap gap-2 text-xs">
                   <button
@@ -2355,7 +2709,8 @@ export default function MonitoringNufrepApp() {
                             </tr>
                             {segItems.map((it) => {
                               const jumlah = it.volume * it.unitPrice;
-                              const bobot = totalHpsAmount > 0 ? (jumlah / totalHpsAmount) * 100 : 0;
+                              const bobot =
+                                totalHpsAmount > 0 ? (jumlah / totalHpsAmount) * 100 : 0;
                               return (
                                 <tr key={it.id} className="border-b border-slate-100">
                                   <td className="p-3 font-mono text-slate-600">{it.code}</td>
@@ -2407,7 +2762,9 @@ export default function MonitoringNufrepApp() {
                                       formatRupiah(it.unitPrice)
                                     )}
                                   </td>
-                                  <td className="p-3 text-right font-medium">{formatRupiah(jumlah)}</td>
+                                  <td className="p-3 text-right font-medium">
+                                    {formatRupiah(jumlah)}
+                                  </td>
                                   <td className="p-3 text-right">{formatPercent(bobot, 3)}</td>
                                 </tr>
                               );
