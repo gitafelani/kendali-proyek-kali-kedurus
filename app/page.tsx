@@ -5,7 +5,6 @@ import * as XLSX from "xlsx";
 import {
   LayoutDashboard,
   AlertTriangle,
-  Camera,
   ClipboardCheck,
   BarChart3,
   Wallet,
@@ -15,25 +14,18 @@ import {
   LogOut,
   Download,
   Printer,
-  Upload,
   Plus,
-  Lock,
-  Unlock,
   Search,
-  MapPin,
   Edit3,
-  Save,
   ChevronRight,
   ChevronDown,
   ShieldCheck,
-  LocateFixed,
 } from "lucide-react";
 import { INITIAL_STATE, SEGMENTS } from "@/lib/initialData";
 import {
   NufrepAppState,
   UserRole,
   IssueReport,
-  PhotoReport,
   TerminPlan,
 } from "@/lib/types";
 import { supabase, isSupabaseConfigured } from "@/lib/supabase";
@@ -42,7 +34,6 @@ import CurveChart from "@/components/CurveChart";
 type MenuTab =
   | "dashboard"
   | "kendala"
-  | "foto"
   | "mingguan"
   | "fisik"
   | "prognosis"
@@ -140,18 +131,6 @@ export default function MonitoringNufrepApp() {
     category: "Hambatan" as IssueReport["category"],
     description: "",
   });
-
-  // Photo form states
-  const [newPhoto, setNewPhoto] = useState({
-    segmentCode: "C.1",
-    stage: "Awal (0%)" as PhotoReport["stage"],
-    caption: "",
-    lat: -7.3168,
-    lng: 112.6975,
-    imageDataUrl: "",
-  });
-  const [photoUploading, setPhotoUploading] = useState(false);
-  const [gpsLoading, setGpsLoading] = useState(false);
 
   // Termin form states
   const [newTermin, setNewTermin] = useState({
@@ -447,61 +426,6 @@ export default function MonitoringNufrepApp() {
     setLoaded(false);
   };
 
-  // Photo File Compression & Selection Handler
-  const handleSelectPhotoFile = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setPhotoUploading(true);
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const img = new Image();
-      img.onload = () => {
-        const canvas = document.createElement("canvas");
-        const MAX_WIDTH = 1000;
-        const scale = img.width > MAX_WIDTH ? MAX_WIDTH / img.width : 1;
-        canvas.width = Math.round(img.width * scale);
-        canvas.height = Math.round(img.height * scale);
-        const ctx = canvas.getContext("2d");
-        if (ctx) {
-          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-          const compressedDataUrl = canvas.toDataURL("image/jpeg", 0.75);
-          setNewPhoto((prev) => ({ ...prev, imageDataUrl: compressedDataUrl }));
-        }
-        setPhotoUploading(false);
-      };
-      img.onerror = () => {
-        setPhotoUploading(false);
-        alert("Gagal membaca file gambar. Pilih format JPG/PNG.");
-      };
-      img.src = event.target?.result as string;
-    };
-    reader.readAsDataURL(file);
-  };
-
-  // Browser GPS Handler
-  const handleGetCurrentGps = () => {
-    if (!navigator.geolocation) {
-      alert("Peramban/perangkat Anda tidak mendukung fitur GPS otomatis.");
-      return;
-    }
-    setGpsLoading(true);
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setNewPhoto((prev) => ({
-          ...prev,
-          lat: Number(pos.coords.latitude.toFixed(6)),
-          lng: Number(pos.coords.longitude.toFixed(6)),
-        }));
-        setGpsLoading(false);
-      },
-      () => {
-        setGpsLoading(false);
-        alert("Tidak dapat mengambil lokasi GPS. Pastikan izin lokasi diaktifkan di browser.");
-      },
-      { enableHighAccuracy: true, timeout: 10000 }
-    );
-  };
-
   // Excel Handlers (Format sesuai HPS Sistem Monitoring NUFReP & Template jadwal rencana NUFReP)
   const handleDownloadHpsTemplate = () => {
     const aoa: (string | number | null)[][] = [
@@ -692,7 +616,6 @@ export default function MonitoringNufrepApp() {
       logs: addLog(`mencetak laporan progres minggu ke-${reportWeek}`, prev),
     }));
 
-    // Hitung realisasi sampai targetWeekNumber (atau minggu disetujui terakhir)
     const effectiveWeekForCalc = reportWeek > 0 ? reportWeek : latestApprovedWeek;
     let totalRealizedRp = 0;
     const computedSegments = SEGMENTS.map((seg) => {
@@ -702,7 +625,6 @@ export default function MonitoringNufrepApp() {
 
       let segRealizedRp = 0;
       for (const it of segItems) {
-        // Jika mencetak minggu yang sedang dipilih dan belum disetujui, hitung kumulatif s.d. minggu tsb (termasuk draft)
         const cumVol = getCumulativeVolumeForItem(it.id, effectiveWeekForCalc, true);
         segRealizedRp += Math.min(it.volume, cumVol) * it.unitPrice;
       }
@@ -736,7 +658,6 @@ export default function MonitoringNufrepApp() {
         : null;
     const devPct = planTarget !== null ? overallRealPct - planTarget : null;
 
-    // SVG Kurva S untuk cetak PDF
     const maxWeeks = Math.max(40, state.planCurve.length || 40);
     const svgW = 720;
     const svgH = 220;
@@ -1192,13 +1113,6 @@ export default function MonitoringNufrepApp() {
         <div class="section-bar">E. Kendala yang Belum Selesai (${openIssues.length})</div>
         ${issuesHtml}
 
-        <div class="section-bar">F. Laporan Foto</div>
-        <p style="font-size:10.5px; color:#334155; margin:6px 0 0 0;">
-          ${state.photos.length} foto tercatat; ${
-      state.photos.length
-    } foto dalam 7 hari terakhir. Rincian foto dan titik lokasi dapat dilihat di aplikasi.
-        </p>
-
         <div class="sign-grid">
           <div>
             <div>Dibuat oleh,</div>
@@ -1429,12 +1343,6 @@ export default function MonitoringNufrepApp() {
                 onClick={() => setActiveTab("kendala")}
                 icon={<AlertTriangle className="w-4 h-4" />}
                 label="Laporan kendala"
-              />
-              <SidebarBtn
-                active={activeTab === "foto"}
-                onClick={() => setActiveTab("foto")}
-                icon={<Camera className="w-4 h-4" />}
-                label="Laporan foto"
               />
             </div>
           </div>
@@ -1947,48 +1855,6 @@ export default function MonitoringNufrepApp() {
                 </div>
               </div>
 
-              {/* Photo Summary */}
-              <div className="bg-white rounded-xl p-5 shadow-sm border border-slate-100">
-                <div className="flex justify-between items-center mb-3">
-                  <h3 className="font-bold text-slate-800 text-sm">Laporan foto lapangan</h3>
-                  <button
-                    onClick={() => setActiveTab("foto")}
-                    className="text-xs border border-slate-200 px-3 py-1 rounded-lg hover:bg-slate-50"
-                  >
-                    Buka semua →
-                  </button>
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                  <div className="bg-slate-50 p-3 rounded-lg">
-                    <div className="text-lg font-bold text-slate-800">{state.photos.length}</div>
-                    <div className="text-xs text-slate-500">foto 7 hari terakhir</div>
-                  </div>
-                  <div className="bg-slate-50 p-3 rounded-lg">
-                    <div className="text-lg font-bold text-slate-800">{state.photos.length}</div>
-                    <div className="text-xs text-slate-500">total foto</div>
-                  </div>
-                  <div className="bg-slate-50 p-3 rounded-lg">
-                    <div className="text-lg font-bold text-slate-800">
-                      {new Set(state.photos.map((p) => p.uploader)).size}
-                    </div>
-                    <div className="text-xs text-slate-500">pelapor minggu ini</div>
-                  </div>
-                  <div className="bg-slate-50 p-3 rounded-lg">
-                    <div className="text-lg font-bold text-slate-800">
-                      {state.photos.filter((p) => p.stage.startsWith("Awal")).length}·
-                      {state.photos.filter((p) => p.stage.startsWith("Tengah")).length}·
-                      {state.photos.filter((p) => p.stage.startsWith("Akhir")).length}
-                    </div>
-                    <div className="text-xs text-slate-500">tahap awal·tengah·akhir</div>
-                  </div>
-                </div>
-                {state.photos.length === 0 && (
-                  <p className="text-xs text-slate-500 mt-3">
-                    Belum ada laporan foto. Kontraktor dan konsultan bisa mengunggah dari menu Laporan foto.
-                  </p>
-                )}
-              </div>
-
               {/* Kurva S Proyek */}
               <div className="bg-white rounded-xl p-5 shadow-sm border border-slate-100">
                 <div className="flex justify-between items-center mb-2">
@@ -2190,213 +2056,6 @@ export default function MonitoringNufrepApp() {
                     )}
                   </tbody>
                 </table>
-              </div>
-            </div>
-          )}
-
-          {/* ================= LAPORAN FOTO ================= */}
-          {activeTab === "foto" && (
-            <div className="space-y-4">
-              <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-100">
-                <h2 className="text-lg font-bold text-slate-800">Laporan foto lapangan</h2>
-                <p className="text-xs text-slate-500 mt-1">
-                  Foto pekerjaan beserta titik koordinatnya. Kontraktor dan konsultan supervisi mengunggah; semua pengguna bisa melihat.
-                </p>
-
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mt-5">
-                  <div className="border-t-4 border-[#FDB913] bg-slate-50 p-4 rounded-xl space-y-3">
-                    <h3 className="font-bold text-sm text-slate-800">Unggah foto</h3>
-                    {currentRole !== "Kontraktor" &&
-                    currentRole !== "Konsultan Supervisi" &&
-                    currentRole !== "Admin Sistem" ? (
-                      <p className="text-xs text-slate-600">
-                        Hanya Kontraktor dan Konsultan Supervisi yang bisa mengunggah laporan foto. Peran Anda ({currentRole}) dapat melihat semua foto.
-                      </p>
-                    ) : (
-                      <div className="space-y-2.5 text-xs">
-                        <div className="grid grid-cols-2 gap-2">
-                          <div>
-                            <label className="block font-semibold mb-1">Segmen</label>
-                            <select
-                              value={newPhoto.segmentCode}
-                              onChange={(e) => setNewPhoto({ ...newPhoto, segmentCode: e.target.value })}
-                              className="w-full bg-white border border-slate-300 rounded-lg p-2"
-                            >
-                              {SEGMENTS.map((s) => (
-                                <option key={s.code} value={s.code}>
-                                  {s.code} · {s.name}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                          <div>
-                            <label className="block font-semibold mb-1">Tahap Pekerjaan</label>
-                            <select
-                              value={newPhoto.stage}
-                              onChange={(e) =>
-                                setNewPhoto({ ...newPhoto, stage: e.target.value as PhotoReport["stage"] })
-                              }
-                              className="w-full bg-white border border-slate-300 rounded-lg p-2"
-                            >
-                              <option value="Awal (0%)">Awal (0%)</option>
-                              <option value="Tengah (50%)">Tengah (50%)</option>
-                              <option value="Akhir (100%)">Akhir (100%)</option>
-                            </select>
-                          </div>
-                        </div>
-
-                        <div>
-                          <label className="block font-semibold mb-1">
-                            Pilih Foto Lapangan (Kamera / Galeri)
-                          </label>
-                          <input
-                            type="file"
-                            accept="image/*"
-                            onChange={handleSelectPhotoFile}
-                            className="w-full bg-white border border-slate-300 rounded-lg p-1.5 file:mr-3 file:py-1 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-[#13294B] file:text-white hover:file:bg-slate-800"
-                          />
-                          {photoUploading && (
-                            <p className="text-[11px] text-amber-700 mt-1">
-                              Memproses dan mengompresi foto...
-                            </p>
-                          )}
-                          {newPhoto.imageDataUrl && (
-                            <div className="mt-2 relative rounded-lg overflow-hidden border border-slate-200 bg-white">
-                              <img
-                                src={newPhoto.imageDataUrl}
-                                alt="Pratinjau foto"
-                                className="w-full h-36 object-cover"
-                              />
-                            </div>
-                          )}
-                        </div>
-
-                        <div>
-                          <label className="block font-semibold mb-1">Keterangan Foto</label>
-                          <input
-                            type="text"
-                            placeholder="Contoh: Pemancangan sheet pile Kali Kedurus STA 0+200"
-                            value={newPhoto.caption}
-                            onChange={(e) => setNewPhoto({ ...newPhoto, caption: e.target.value })}
-                            className="w-full bg-white border border-slate-300 rounded-lg p-2"
-                          />
-                        </div>
-
-                        <div className="space-y-1.5">
-                          <div className="flex items-center justify-between">
-                            <span className="font-semibold">Koordinat Lokasi (GPS)</span>
-                            <button
-                              type="button"
-                              onClick={handleGetCurrentGps}
-                              disabled={gpsLoading}
-                              className="text-[11px] bg-white border border-slate-300 hover:bg-slate-100 text-[#13294B] font-semibold px-2.5 py-1 rounded-md flex items-center gap-1"
-                            >
-                              <LocateFixed className="w-3 h-3 text-amber-600" />
-                              {gpsLoading ? "Mencari GPS..." : "Ambil GPS Saat Ini"}
-                            </button>
-                          </div>
-                          <div className="grid grid-cols-2 gap-2">
-                            <div>
-                              <label className="block text-[11px] text-slate-500 mb-0.5">Latitude</label>
-                              <input
-                                type="number"
-                                step="0.000001"
-                                value={newPhoto.lat}
-                                onChange={(e) =>
-                                  setNewPhoto({ ...newPhoto, lat: Number(e.target.value) })
-                                }
-                                className="w-full bg-white border border-slate-300 rounded-lg p-2"
-                              />
-                            </div>
-                            <div>
-                              <label className="block text-[11px] text-slate-500 mb-0.5">Longitude</label>
-                              <input
-                                type="number"
-                                step="0.000001"
-                                value={newPhoto.lng}
-                                onChange={(e) =>
-                                  setNewPhoto({ ...newPhoto, lng: Number(e.target.value) })
-                                }
-                                className="w-full bg-white border border-slate-300 rounded-lg p-2"
-                              />
-                            </div>
-                          </div>
-                        </div>
-
-                        <button
-                          onClick={() => {
-                            if (!newPhoto.imageDataUrl) {
-                              alert("Pilih file foto terlebih dahulu sebelum menyimpan.");
-                              return;
-                            }
-                            const created: PhotoReport = {
-                              id: `ph-${Date.now()}`,
-                              date: new Date().toLocaleDateString("id-ID"),
-                              segmentCode: newPhoto.segmentCode,
-                              stage: newPhoto.stage,
-                              caption: newPhoto.caption || `Dokumentasi ${newPhoto.segmentCode}`,
-                              lat: newPhoto.lat,
-                              lng: newPhoto.lng,
-                              uploader: currentDisplayName,
-                              imageUrl: newPhoto.imageDataUrl,
-                            };
-                            saveState((prev) => ({
-                              ...prev,
-                              photos: [created, ...prev.photos],
-                              logs: addLog(`mengunggah foto lapangan segmen ${created.segmentCode}`, prev),
-                            }));
-                            setNewPhoto({ ...newPhoto, caption: "", imageDataUrl: "" });
-                          }}
-                          className="bg-[#13294B] hover:bg-slate-800 text-white font-semibold px-4 py-2 rounded-lg"
-                        >
-                          Simpan Laporan Foto
-                        </button>
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="space-y-2">
-                    <h3 className="font-bold text-sm text-slate-800">
-                      Peta titik pekerjaan (Kali Kedurus, Kota Surabaya)
-                    </h3>
-                    <div className="rounded-xl overflow-hidden border border-slate-200 h-72 bg-slate-100 relative">
-                      <iframe
-                        title="Peta Kali Kedurus Kota Surabaya"
-                        className="w-full h-full border-0"
-                        src={`https://www.openstreetmap.org/export/embed.html?bbox=${
-                          newPhoto.lng - 0.03
-                        }%2C${newPhoto.lat - 0.02}%2C${newPhoto.lng + 0.03}%2C${
-                          newPhoto.lat + 0.02
-                        }&layer=mapnik&marker=${newPhoto.lat}%2C${newPhoto.lng}`}
-                      />
-                    </div>
-                    <p className="text-[11px] text-slate-500">
-                      Titik peta saat ini: {newPhoto.lat}, {newPhoto.lng}
-                    </p>
-                  </div>
-                </div>
-
-                {state.photos.length > 0 && (
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-6">
-                    {state.photos.map((ph) => (
-                      <div key={ph.id} className="border border-slate-200 rounded-xl overflow-hidden bg-white shadow-sm">
-                        <img src={ph.imageUrl} alt={ph.caption} className="w-full h-44 object-cover" />
-                        <div className="p-3 text-xs space-y-1">
-                          <div className="font-bold text-slate-800">
-                            {ph.segmentCode} · {ph.stage}
-                          </div>
-                          <div className="text-slate-600">{ph.caption}</div>
-                          <div className="text-[11px] text-slate-400 flex items-center gap-1">
-                            <MapPin className="w-3 h-3" /> {ph.lat}, {ph.lng} · {ph.date}
-                          </div>
-                          <div className="text-[11px] text-slate-400">
-                            Diunggah oleh: {ph.uploader}
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
               </div>
             </div>
           )}
@@ -2721,11 +2380,28 @@ export default function MonitoringNufrepApp() {
           {/* ================= PROGNOSIS KEUANGAN ================= */}
           {activeTab === "prognosis" && (
             <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-100 space-y-4">
-              <div>
-                <h2 className="text-lg font-bold text-slate-800">Prognosis keuangan</h2>
-                <p className="text-xs text-slate-500 mt-1">
-                  Rencana pencairan kontrak per tahap (termin). PPK mengisi tanggal dan persen kumulatif tiap tahap; tahap terakhir otomatis 100%.
-                </p>
+              <div className="flex flex-wrap justify-between items-center gap-2">
+                <div>
+                  <h2 className="text-lg font-bold text-slate-800">Prognosis keuangan</h2>
+                  <p className="text-xs text-slate-500 mt-1">
+                    Rencana pencairan kontrak per tahap (termin). PPK mengisi tanggal dan persen kumulatif tiap tahap; tahap terakhir otomatis 100%.
+                  </p>
+                </div>
+                {(currentRole === "PPK" || currentRole === "Admin Sistem") && state.termins.length > 0 && (
+                  <button
+                    onClick={() => {
+                      if (!confirm("Hapus semua daftar rencana pencairan?")) return;
+                      saveState((prev) => ({
+                        ...prev,
+                        termins: [],
+                        logs: addLog("mengosongkan semua rencana pencairan termin", prev),
+                      }));
+                    }}
+                    className="text-xs text-rose-600 border border-rose-200 hover:bg-rose-50 font-semibold px-3 py-1.5 rounded-lg"
+                  >
+                    Kosongkan Semua
+                  </button>
+                )}
               </div>
 
               <div className="border border-slate-200 rounded-xl p-5 space-y-4">
@@ -2737,32 +2413,114 @@ export default function MonitoringNufrepApp() {
                 {state.termins.length === 0 ? (
                   <p className="text-xs text-slate-500">Belum ada rencana pencairan.</p>
                 ) : (
-                  <table className="w-full text-xs border border-slate-200 rounded-lg">
-                    <thead className="bg-slate-50 text-slate-600">
-                      <tr>
-                        <th className="p-2.5 text-left">Tahap / Termin</th>
-                        <th className="p-2.5 text-left">Target Tanggal</th>
-                        <th className="p-2.5 text-right">Kumulatif (%)</th>
-                        <th className="p-2.5 text-right">Nilai Cair (Rp)</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {state.termins.map((t) => (
-                        <tr key={t.id} className="border-t border-slate-100">
-                          <td className="p-2.5 font-medium">{t.stageName}</td>
-                          <td className="p-2.5">{t.targetDate || "-"}</td>
-                          <td className="p-2.5 text-right font-bold">{t.cumulativePercent}%</td>
-                          <td className="p-2.5 text-right">
-                            {formatRupiah(
-                              ((state.projectInfo.nilaiKontrak || totalHpsAmount) *
-                                t.cumulativePercent) /
-                                100
-                            )}
-                          </td>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs border border-slate-200 rounded-lg">
+                      <thead className="bg-slate-50 text-slate-600">
+                        <tr>
+                          <th className="p-2.5 text-left">Tahap / Termin</th>
+                          <th className="p-2.5 text-left">Target Tanggal</th>
+                          <th className="p-2.5 text-right">Kumulatif (%)</th>
+                          <th className="p-2.5 text-right">Nilai Cair (Rp)</th>
+                          {(currentRole === "PPK" || currentRole === "Admin Sistem") && (
+                            <th className="p-2.5 text-center">Aksi</th>
+                          )}
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody>
+                        {state.termins.map((t) => {
+                          const canEditTermin = currentRole === "PPK" || currentRole === "Admin Sistem";
+                          return (
+                            <tr key={t.id} className="border-t border-slate-100">
+                              <td className="p-2">
+                                {canEditTermin ? (
+                                  <input
+                                    type="text"
+                                    value={t.stageName}
+                                    onChange={(e) =>
+                                      saveState((prev) => ({
+                                        ...prev,
+                                        termins: prev.termins.map((x) =>
+                                          x.id === t.id ? { ...x, stageName: e.target.value } : x
+                                        ),
+                                      }))
+                                    }
+                                    className="w-full border border-slate-300 rounded px-2 py-1 font-medium"
+                                  />
+                                ) : (
+                                  <span className="font-medium">{t.stageName}</span>
+                                )}
+                              </td>
+                              <td className="p-2">
+                                {canEditTermin ? (
+                                  <input
+                                    type="date"
+                                    value={t.targetDate || ""}
+                                    onChange={(e) =>
+                                      saveState((prev) => ({
+                                        ...prev,
+                                        termins: prev.termins.map((x) =>
+                                          x.id === t.id ? { ...x, targetDate: e.target.value } : x
+                                        ),
+                                      }))
+                                    }
+                                    className="border border-slate-300 rounded px-2 py-1"
+                                  />
+                                ) : (
+                                  t.targetDate || "-"
+                                )}
+                              </td>
+                              <td className="p-2 text-right">
+                                {canEditTermin ? (
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    max="100"
+                                    value={t.cumulativePercent}
+                                    onChange={(e) =>
+                                      saveState((prev) => ({
+                                        ...prev,
+                                        termins: prev.termins.map((x) =>
+                                          x.id === t.id
+                                            ? { ...x, cumulativePercent: Number(e.target.value) || 0 }
+                                            : x
+                                        ),
+                                      }))
+                                    }
+                                    className="w-20 border border-slate-300 rounded px-2 py-1 text-right font-bold"
+                                  />
+                                ) : (
+                                  <span className="font-bold">{t.cumulativePercent}%</span>
+                                )}
+                              </td>
+                              <td className="p-2.5 text-right">
+                                {formatRupiah(
+                                  ((state.projectInfo.nilaiKontrak || totalHpsAmount) *
+                                    t.cumulativePercent) /
+                                    100
+                                )}
+                              </td>
+                              {canEditTermin && (
+                                <td className="p-2 text-center">
+                                  <button
+                                    onClick={() =>
+                                      saveState((prev) => ({
+                                        ...prev,
+                                        termins: prev.termins.filter((x) => x.id !== t.id),
+                                        logs: addLog(`menghapus tahap pencairan ${t.stageName}`, prev),
+                                      }))
+                                    }
+                                    className="text-rose-600 hover:bg-rose-50 border border-rose-200 px-2.5 py-1 rounded font-medium"
+                                  >
+                                    Hapus
+                                  </button>
+                                </td>
+                              )}
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
                 )}
 
                 {currentRole === "PPK" || currentRole === "Admin Sistem" ? (
@@ -2818,79 +2576,82 @@ export default function MonitoringNufrepApp() {
 
           {/* ================= REKAPITULASI & RIWAYAT ================= */}
           {activeTab === "rekap" && (
-            <div className="space-y-4">
-              <div className="flex justify-between items-center">
-                <h2 className="text-lg font-bold text-slate-800">Rekapitulasi & riwayat</h2>
-                <button
-                  onClick={() => handlePrintOfficialReport(latestApprovedWeek)}
-                  className="no-print bg-[#13294B] text-white text-xs font-semibold px-4 py-2 rounded-lg flex items-center gap-1.5"
-                >
-                  <Printer className="w-3.5 h-3.5" /> Cetak / PDF laporan
-                </button>
+            <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-100 space-y-6">
+              <div className="flex flex-wrap justify-between items-center gap-2">
+                <div>
+                  <h2 className="text-lg font-bold text-slate-800">Rekapitulasi & riwayat</h2>
+                  <p className="text-xs text-slate-500">
+                    Rekap per segmen, riwayat laporan mingguan, dan log aktivitas.
+                  </p>
+                </div>
+                <div className="flex gap-2 no-print">
+                  <button
+                    onClick={handleExportAllData}
+                    className="border border-slate-200 px-3 py-1.5 rounded-lg text-xs font-semibold"
+                  >
+                    Unduh CSV / Excel
+                  </button>
+                  <button
+                    onClick={() => handlePrintOfficialReport()}
+                    className="border border-slate-200 px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1"
+                  >
+                    <Printer className="w-3.5 h-3.5" /> Cetak PDF
+                  </button>
+                </div>
               </div>
 
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-                <div className="lg:col-span-2 bg-white rounded-xl p-5 shadow-sm border border-slate-100 border-t-4 border-t-[#FDB913]">
-                  <h3 className="font-bold text-sm text-slate-800 mb-3">Rekap per bagian pekerjaan</h3>
+              <div>
+                <h3 className="font-bold text-sm text-slate-800 mb-3">Rekap per segmen</h3>
+                <div className="overflow-x-auto border border-slate-200 rounded-xl">
                   <table className="w-full text-left text-xs">
                     <thead className="bg-slate-50 text-slate-500 uppercase border-b border-slate-200">
                       <tr>
-                        <th className="p-2.5">Bagian</th>
-                        <th className="p-2.5 text-center">Segmen</th>
-                        <th className="p-2.5 text-center">Item</th>
-                        <th className="p-2.5 text-right">Nilai</th>
-                        <th className="p-2.5 text-right">Bobot</th>
-                        <th className="p-2.5 text-right">Progres</th>
+                        <th className="p-3">Kode</th>
+                        <th className="p-3">Segmen</th>
+                        <th className="p-3 text-right">Nilai HPS (Rp)</th>
+                        <th className="p-3 text-right">Bobot</th>
+                        <th className="p-3 text-right">Realisasi</th>
+                        <th className="p-3 text-right">Kontribusi</th>
+                        <th className="p-3 text-center">Status</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {Array.from(new Set(SEGMENTS.map((s) => s.group))).map((grp) => {
-                        const grpSegs = segmentStats.filter((s) => s.group === grp);
-                        const segCount = grpSegs.length;
-                        const itCount = grpSegs.reduce((s, x) => s + x.itemCount, 0);
-                        const valRp = grpSegs.reduce((s, x) => s + x.totalRp, 0);
-                        const weightPct = totalHpsAmount > 0 ? (valRp / totalHpsAmount) * 100 : 0;
-                        const progPct =
-                          valRp > 0
-                            ? (grpSegs.reduce((s, x) => s + (x.progress / 100) * x.totalRp, 0) /
-                                valRp) *
-                              100
-                            : 0;
-                        return (
-                          <tr key={grp} className="border-b border-slate-100">
-                            <td className="p-2.5 font-medium text-slate-800">{grp}</td>
-                            <td className="p-2.5 text-center">{segCount}</td>
-                            <td className="p-2.5 text-center">{itCount}</td>
-                            <td className="p-2.5 text-right">{formatMiliar(valRp)}</td>
-                            <td className="p-2.5 text-right">{formatPercent(weightPct)}</td>
-                            <td className="p-2.5 text-right">{formatPercent(progPct)}</td>
-                          </tr>
-                        );
-                      })}
-                      <tr className="font-bold bg-slate-50">
-                        <td className="p-2.5">Total</td>
-                        <td className="p-2.5 text-center">{SEGMENTS.length}</td>
-                        <td className="p-2.5 text-center">{state.hpsItems.length}</td>
-                        <td className="p-2.5 text-right">{formatMiliar(totalHpsAmount)}</td>
-                        <td className="p-2.5 text-right">100%</td>
-                        <td className="p-2.5 text-right">{formatPercent(overallRealizationPercent)}</td>
+                      {segmentStats.map((seg) => (
+                        <tr key={seg.code} className="border-b border-slate-100">
+                          <td className="p-3 font-semibold">{seg.code}</td>
+                          <td className="p-3">{seg.name}</td>
+                          <td className="p-3 text-right">{formatRupiah(seg.totalRp)}</td>
+                          <td className="p-3 text-right">{formatPercent(seg.weight)}</td>
+                          <td className="p-3 text-right">{formatPercent(seg.progress)}</td>
+                          <td className="p-3 text-right">{formatPercent(seg.contribution)}</td>
+                          <td className="p-3 text-center">{seg.statusLabel}</td>
+                        </tr>
+                      ))}
+                      <tr className="bg-slate-50 font-bold">
+                        <td className="p-3" colSpan={2}>
+                          Total
+                        </td>
+                        <td className="p-3 text-right">{formatRupiah(totalHpsAmount)}</td>
+                        <td className="p-3 text-right">100,00%</td>
+                        <td className="p-3 text-right">{formatPercent(overallRealizationPercent)}</td>
+                        <td className="p-3 text-right">{formatPercent(overallRealizationPercent)}</td>
+                        <td className="p-3" />
                       </tr>
                     </tbody>
                   </table>
                 </div>
+              </div>
 
-                <div className="bg-white rounded-xl p-5 shadow-sm border border-slate-100">
-                  <h3 className="font-bold text-sm text-slate-800 mb-3">Riwayat perubahan</h3>
-                  <div className="space-y-3 text-xs max-h-96 overflow-y-auto">
-                    {state.logs.map((lg) => (
-                      <div key={lg.id} className="border-b border-slate-100 pb-2.5">
-                        <div className="text-slate-600">
-                          <span className="text-slate-400">{lg.timestamp}</span> ·{" "}
-                          <strong className="text-slate-800">{lg.actor}</strong> · {lg.action}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
+              <div>
+                <h3 className="font-bold text-sm text-slate-800 mb-2">Log aktivitas</h3>
+                <div className="space-y-1.5 text-xs">
+                  {state.logs.map((lg) => (
+                    <div key={lg.id} className="flex flex-wrap gap-2 text-slate-600">
+                      <span className="text-slate-400">{lg.timestamp}</span>
+                      <span className="font-semibold text-slate-800">{lg.actor}</span>
+                      <span>{lg.action}</span>
+                    </div>
+                  ))}
                 </div>
               </div>
             </div>
@@ -2915,88 +2676,107 @@ export default function MonitoringNufrepApp() {
                       <th className="p-3">Peran</th>
                       <th className="p-3">Hak Akses</th>
                       <th className="p-3">Kontak Notifikasi</th>
-                      <th className="p-3 text-right">Akun</th>
+                      <th className="p-3">Akun</th>
                     </tr>
                   </thead>
                   <tbody>
                     {state.users.map((u) => {
-                      const accessDesc: Record<UserRole, string> = {
-                        Pimpinan: "Lihat semua",
+                      const hakAksesMap: Record<UserRole, string> = {
                         Kontraktor: "Isi volume mingguan, lapor kendala",
-                        "Admin Sistem": "Kelola akun dan peran, lihat semua",
-                        PPK: "Setujui laporan, prognosis, atur peran",
                         "Konsultan Supervisi": "Periksa laporan, tindak lanjut kendala",
+                        PPK: "Setujui laporan, prognosis, atur peran",
+                        Pimpinan: "Lihat semua",
+                        "Admin Sistem": "Kelola akun dan peran, lihat semua",
                       };
+                      const canEditUser = currentRole === "Admin Sistem" || currentRole === "PPK";
                       return (
                         <tr key={u.id} className="border-b border-slate-100">
-                          <td className="p-3 font-semibold text-slate-800">{u.name}</td>
-                          <td className="p-3 font-mono text-slate-600">{u.username}</td>
+                          <td className="p-3">
+                            {canEditUser ? (
+                              <input
+                                type="text"
+                                value={u.name}
+                                onChange={(e) => {
+                                  const newName = e.target.value;
+                                  saveState((prev) => ({
+                                    ...prev,
+                                    users: prev.users.map((x) =>
+                                      x.id === u.id ? { ...x, name: newName } : x
+                                    ),
+                                  }));
+                                }}
+                                className="w-full min-w-[200px] bg-slate-50 border border-slate-200 focus:bg-white focus:border-[#13294B] rounded-lg px-2.5 py-1.5 font-semibold text-slate-800"
+                              />
+                            ) : (
+                              <span className="font-semibold text-slate-800">{u.name}</span>
+                            )}
+                          </td>
+                          <td className="p-3 font-mono text-slate-500">{u.username}</td>
                           <td className="p-3">
                             <select
+                              disabled={!canEditUser}
                               value={u.role}
-                              disabled={currentRole !== "Admin Sistem" && currentRole !== "PPK"}
                               onChange={(e) => {
-                                const newRole = e.target.value as UserRole;
+                                const r = e.target.value as UserRole;
                                 saveState((prev) => ({
                                   ...prev,
-                                  users: prev.users.map((x) =>
-                                    x.id === u.id ? { ...x, role: newRole } : x
-                                  ),
+                                  users: prev.users.map((x) => (x.id === u.id ? { ...x, role: r } : x)),
                                 }));
                               }}
                               className="border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white font-medium"
                             >
-                              <option value="Pimpinan">Pimpinan</option>
                               <option value="Kontraktor">Kontraktor</option>
-                              <option value="Admin Sistem">Admin Sistem</option>
-                              <option value="PPK">PPK</option>
                               <option value="Konsultan Supervisi">Konsultan Supervisi</option>
+                              <option value="PPK">PPK</option>
+                              <option value="Pimpinan">Pimpinan</option>
+                              <option value="Admin Sistem">Admin Sistem</option>
                             </select>
                           </td>
-                          <td className="p-3 text-slate-500">{accessDesc[u.role]}</td>
+                          <td className="p-3 text-slate-600">{hakAksesMap[u.role]}</td>
                           <td className="p-3 space-y-1.5">
                             <input
                               type="email"
                               placeholder="email@gmail.com"
                               value={u.email}
-                              onChange={(e) =>
+                              onChange={(e) => {
+                                const val = e.target.value;
                                 saveState((prev) => ({
                                   ...prev,
                                   users: prev.users.map((x) =>
-                                    x.id === u.id ? { ...x, email: e.target.value } : x
+                                    x.id === u.id ? { ...x, email: val } : x
                                   ),
-                                }))
-                              }
-                              className="block w-full bg-slate-50 border border-slate-200 rounded px-2.5 py-1"
+                                }));
+                              }}
+                              className="w-full border border-slate-200 rounded px-2.5 py-1 text-xs"
                             />
                             <input
                               type="text"
                               placeholder="No. WA, mis. 0812..."
                               value={u.wa}
-                              onChange={(e) =>
+                              onChange={(e) => {
+                                const val = e.target.value;
                                 saveState((prev) => ({
                                   ...prev,
                                   users: prev.users.map((x) =>
-                                    x.id === u.id ? { ...x, wa: e.target.value } : x
+                                    x.id === u.id ? { ...x, wa: val } : x
                                   ),
-                                }))
-                              }
-                              className="block w-full bg-slate-50 border border-slate-200 rounded px-2.5 py-1"
+                                }));
+                              }}
+                              className="w-full border border-slate-200 rounded px-2.5 py-1 text-xs"
                             />
                           </td>
-                          <td className="p-3 text-right">
+                          <td className="p-3">
                             <button
-                              onClick={async () => {
-                                if (!u.email || !supabase) {
-                                  alert("Isi alamat email notifikasi pengguna terlebih dahulu.");
-                                  return;
-                                }
-                                await supabase.auth.resetPasswordForEmail(u.email);
-                                alert(`Tautan atur ulang kata sandi dikirim ke ${u.email}`);
-                              }}
+                              onClick={() =>
+                                alert(
+                                  `Pengaturan kata sandi untuk ${u.username} dikelola melalui Supabase Authentication.`
+                                )
+                              }
                               className="border border-slate-200 hover:bg-slate-50 px-3 py-1.5 rounded-lg font-medium"
                             >
-                              {u.role === "Admin Sistem" ? "Ganti password saya" : "Reset password"}
+                              {u.username === currentUserRecord?.username
+                                ? "Ganti password saya"
+                                : "Reset password"}
                             </button>
                           </td>
                         </tr>
@@ -3011,37 +2791,37 @@ export default function MonitoringNufrepApp() {
           {/* ================= MASTER DATA ================= */}
           {activeTab === "master" && (
             <div className="space-y-6">
-              <h2 className="text-lg font-bold text-slate-800">Master data</h2>
-
-              <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-100 border-t-4 border-t-[#FDB913] space-y-5">
+              {/* 1. Info Proyek */}
+              <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-100 space-y-4">
                 <div>
-                  <h3 className="font-bold text-base text-slate-800">Info proyek & jadwal rencana</h3>
+                  <h2 className="text-lg font-bold text-slate-800">Master data</h2>
                   <p className="text-xs text-slate-500">
-                    Diisi PPK atau admin. Kosongkan bila data belum pasti; di dashboard akan tertulis &quot;Belum diisi&quot;.
+                    Data induk proyek, jadwal rencana (Kurva S), dan HPS. Perubahan tersimpan otomatis ke database.
                   </p>
                 </div>
 
-                <div className="space-y-3 text-xs">
-                  <div>
-                    <label className="block font-semibold mb-1">Nama paket</label>
-                    <input
-                      type="text"
-                      value={state.projectInfo.namaPaket}
-                      onChange={(e) =>
-                        saveState((prev) => ({
-                          ...prev,
-                          projectInfo: { ...prev.projectInfo, namaPaket: e.target.value },
-                        }))
-                      }
-                      className="w-full bg-slate-100 border border-slate-200 rounded-lg p-2.5 font-semibold"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="border-t pt-4">
+                  <h3 className="font-bold text-sm text-slate-800 mb-3">Info proyek</h3>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
                     <div>
-                      <label className="block font-semibold mb-1">Nomor kontrak</label>
+                      <label className="block text-slate-500 mb-1">Nama paket</label>
                       <input
                         type="text"
+                        value={state.projectInfo.namaPaket}
+                        onChange={(e) =>
+                          saveState((prev) => ({
+                            ...prev,
+                            projectInfo: { ...prev.projectInfo, namaPaket: e.target.value },
+                          }))
+                        }
+                        className="w-full border border-slate-300 rounded-lg p-2.5"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-slate-500 mb-1">Nomor kontrak</label>
+                      <input
+                        type="text"
+                        placeholder="Misal: HK.02.03/Ao/Bbws8.6/..."
                         value={state.projectInfo.nomorKontrak}
                         onChange={(e) =>
                           saveState((prev) => ({
@@ -3049,11 +2829,11 @@ export default function MonitoringNufrepApp() {
                             projectInfo: { ...prev.projectInfo, nomorKontrak: e.target.value },
                           }))
                         }
-                        className="w-full bg-slate-100 border border-slate-200 rounded-lg p-2.5"
+                        className="w-full border border-slate-300 rounded-lg p-2.5"
                       />
                     </div>
                     <div>
-                      <label className="block font-semibold mb-1">Tanggal kontrak</label>
+                      <label className="block text-slate-500 mb-1">Tanggal kontrak</label>
                       <input
                         type="date"
                         value={state.projectInfo.tanggalKontrak}
@@ -3063,11 +2843,11 @@ export default function MonitoringNufrepApp() {
                             projectInfo: { ...prev.projectInfo, tanggalKontrak: e.target.value },
                           }))
                         }
-                        className="w-full bg-slate-100 border border-slate-200 rounded-lg p-2.5"
+                        className="w-full border border-slate-300 rounded-lg p-2.5"
                       />
                     </div>
                     <div>
-                      <label className="block font-semibold mb-1">Nilai kontrak (Rp)</label>
+                      <label className="block text-slate-500 mb-1">Nilai kontrak (Rp)</label>
                       <input
                         type="number"
                         value={state.projectInfo.nilaiKontrak || ""}
@@ -3080,11 +2860,11 @@ export default function MonitoringNufrepApp() {
                             },
                           }))
                         }
-                        className="w-full bg-slate-100 border border-slate-200 rounded-lg p-2.5"
+                        className="w-full border border-slate-300 rounded-lg p-2.5"
                       />
                     </div>
                     <div>
-                      <label className="block font-semibold mb-1">Kontraktor pelaksana</label>
+                      <label className="block text-slate-500 mb-1">Kontraktor pelaksana</label>
                       <input
                         type="text"
                         value={state.projectInfo.kontraktorPelaksana}
@@ -3097,12 +2877,11 @@ export default function MonitoringNufrepApp() {
                             },
                           }))
                         }
-                        className="w-full bg-slate-100 border border-slate-200 rounded-lg p-2.5"
+                        className="w-full border border-slate-300 rounded-lg p-2.5"
                       />
                     </div>
-
                     <div>
-                      <label className="block font-semibold mb-1">Konsultan supervisi</label>
+                      <label className="block text-slate-500 mb-1">Konsultan supervisi</label>
                       <input
                         type="text"
                         value={state.projectInfo.konsultanSupervisi}
@@ -3115,11 +2894,11 @@ export default function MonitoringNufrepApp() {
                             },
                           }))
                         }
-                        className="w-full bg-slate-100 border border-slate-200 rounded-lg p-2.5"
+                        className="w-full border border-slate-300 rounded-lg p-2.5"
                       />
                     </div>
                     <div>
-                      <label className="block font-semibold mb-1">PPK</label>
+                      <label className="block text-slate-500 mb-1">PPK</label>
                       <input
                         type="text"
                         value={state.projectInfo.ppk}
@@ -3129,11 +2908,11 @@ export default function MonitoringNufrepApp() {
                             projectInfo: { ...prev.projectInfo, ppk: e.target.value },
                           }))
                         }
-                        className="w-full bg-slate-100 border border-slate-200 rounded-lg p-2.5"
+                        className="w-full border border-slate-300 rounded-lg p-2.5"
                       />
                     </div>
                     <div>
-                      <label className="block font-semibold mb-1">Satker</label>
+                      <label className="block text-slate-500 mb-1">Satker</label>
                       <input
                         type="text"
                         value={state.projectInfo.satker}
@@ -3143,11 +2922,11 @@ export default function MonitoringNufrepApp() {
                             projectInfo: { ...prev.projectInfo, satker: e.target.value },
                           }))
                         }
-                        className="w-full bg-slate-100 border border-slate-200 rounded-lg p-2.5"
+                        className="w-full border border-slate-300 rounded-lg p-2.5"
                       />
                     </div>
                     <div>
-                      <label className="block font-semibold mb-1">Sumber dana / TA</label>
+                      <label className="block text-slate-500 mb-1">Sumber dana / TA</label>
                       <input
                         type="text"
                         value={state.projectInfo.sumberDana}
@@ -3157,12 +2936,11 @@ export default function MonitoringNufrepApp() {
                             projectInfo: { ...prev.projectInfo, sumberDana: e.target.value },
                           }))
                         }
-                        className="w-full bg-slate-100 border border-slate-200 rounded-lg p-2.5"
+                        className="w-full border border-slate-300 rounded-lg p-2.5"
                       />
                     </div>
-
                     <div>
-                      <label className="block font-semibold mb-1">Lokasi</label>
+                      <label className="block text-slate-500 mb-1">Lokasi</label>
                       <input
                         type="text"
                         value={state.projectInfo.lokasi}
@@ -3172,11 +2950,11 @@ export default function MonitoringNufrepApp() {
                             projectInfo: { ...prev.projectInfo, lokasi: e.target.value },
                           }))
                         }
-                        className="w-full bg-slate-100 border border-slate-200 rounded-lg p-2.5"
+                        className="w-full border border-slate-300 rounded-lg p-2.5"
                       />
                     </div>
                     <div>
-                      <label className="block font-semibold mb-1">Tanggal SPMK (mulai)</label>
+                      <label className="block text-slate-500 mb-1">Tanggal SPMK (mulai)</label>
                       <input
                         type="date"
                         value={state.projectInfo.tanggalSpmk}
@@ -3186,13 +2964,11 @@ export default function MonitoringNufrepApp() {
                             projectInfo: { ...prev.projectInfo, tanggalSpmk: e.target.value },
                           }))
                         }
-                        className="w-full bg-slate-100 border border-slate-200 rounded-lg p-2.5"
+                        className="w-full border border-slate-300 rounded-lg p-2.5"
                       />
                     </div>
                     <div>
-                      <label className="block font-semibold mb-1">
-                        Masa pelaksanaan (hari kalender)
-                      </label>
+                      <label className="block text-slate-500 mb-1">Masa pelaksanaan (hari kalender)</label>
                       <input
                         type="number"
                         value={state.projectInfo.masaPelaksanaan || ""}
@@ -3205,239 +2981,195 @@ export default function MonitoringNufrepApp() {
                             },
                           }))
                         }
-                        className="w-full bg-slate-100 border border-slate-200 rounded-lg p-2.5"
+                        className="w-full border border-slate-300 rounded-lg p-2.5"
                       />
                     </div>
                   </div>
                 </div>
-
-                <div className="pt-2 space-y-2 text-xs">
-                  <h4 className="font-bold text-slate-800">Jadwal rencana (kurva S rencana)</h4>
-                  <p className="text-slate-500">
-                    Persen <strong>kumulatif</strong> rencana fisik per minggu dari time schedule kontraktor, satu angka per baris (baris 1 = minggu ke-1). Angka harus naik dan diakhiri 100.
-                  </p>
-                  <textarea
-                    rows={5}
-                    placeholder={"contoh:\n0,8\n1,9\n3,5\n...\n100"}
-                    value={planText}
-                    onChange={(e) => setPlanText(e.target.value)}
-                    className="w-full bg-slate-100 border border-slate-200 rounded-xl p-3 font-mono"
-                  />
-
-                  <div className="flex flex-wrap justify-between items-center gap-2 pt-2">
-                    <div className="flex flex-wrap gap-2">
-                      <button
-                        onClick={handleDownloadPlanTemplate}
-                        className="border border-slate-300 bg-white hover:bg-slate-50 px-3.5 py-2 rounded-lg font-semibold"
-                      >
-                        Unduh template jadwal
-                      </button>
-                      <label className="border border-slate-300 bg-white hover:bg-slate-50 px-3.5 py-2 rounded-lg font-semibold cursor-pointer">
-                        Impor Excel jadwal
-                        <input
-                          type="file"
-                          accept=".xlsx,.xls"
-                          onChange={handleImportPlanExcel}
-                          className="hidden"
-                        />
-                      </label>
-                    </div>
-
-                    <button
-                      onClick={() => {
-                        const parsedCurve = planText
-                          .split(/\r?\n/)
-                          .map((line) => Number(line.trim().replace(",", ".")))
-                          .filter((n) => !isNaN(n) && n > 0);
-                        saveState((prev) => ({
-                          ...prev,
-                          planCurve: parsedCurve,
-                          logs: addLog("menyimpan info proyek dan jadwal rencana", prev),
-                        }));
-                        alert("Info proyek dan jadwal rencana berhasil disimpan ke Cloud!");
-                      }}
-                      className="bg-[#13294B] hover:bg-slate-800 text-white font-bold px-5 py-2.5 rounded-lg"
-                    >
-                      Simpan info proyek
-                    </button>
-                  </div>
-                </div>
               </div>
 
-              {/* Card 2: Item Pekerjaan (HPS) */}
-              <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-100 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-3">
-                    <h3 className="font-bold text-base text-slate-800">Item pekerjaan (HPS)</h3>
-                    <span
-                      className={`text-xs font-semibold px-2.5 py-1 rounded-full flex items-center gap-1 ${
-                        state.hpsLocked
-                          ? "bg-rose-100 text-rose-700"
-                          : "bg-emerald-100 text-emerald-700"
-                      }`}
+              {/* 2. Jadwal Rencana (Kurva S) */}
+              <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-100 space-y-3">
+                <div className="flex flex-wrap justify-between items-center gap-2">
+                  <div>
+                    <h3 className="font-bold text-sm text-slate-800">Jadwal rencana (Kurva S)</h3>
+                    <p className="text-xs text-slate-500">
+                      Persen kumulatif rencana per minggu (satu angka per baris, mis. 2.5 atau 15.8).
+                    </p>
+                  </div>
+                  <div className="flex gap-2 text-xs">
+                    <button
+                      onClick={handleDownloadPlanTemplate}
+                      className="border border-slate-200 hover:bg-slate-50 px-3 py-1.5 rounded-lg font-medium"
                     >
-                      {state.hpsLocked ? (
+                      Unduh template Excel
+                    </button>
+                    <label className="border border-slate-200 hover:bg-slate-50 px-3 py-1.5 rounded-lg font-medium cursor-pointer">
+                      Impor Excel
+                      <input
+                        type="file"
+                        accept=".xlsx,.xls,.csv"
+                        onChange={handleImportPlanExcel}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                <textarea
+                  rows={5}
+                  placeholder={"2.5\n6.0\n11.2\n..."}
+                  value={planText}
+                  onChange={(e) => setPlanText(e.target.value)}
+                  className="w-full border border-slate-300 rounded-lg p-3 text-xs font-mono"
+                />
+
+                <button
+                  onClick={() => {
+                    const parsed = planText
+                      .split(/\r?\n|,/)
+                      .map((s) => Number(s.trim().replace(",", ".")))
+                      .filter((n) => !isNaN(n));
+                    saveState((prev) => ({
+                      ...prev,
+                      planCurve: parsed,
+                      logs: addLog(`memperbarui jadwal rencana (${parsed.length} minggu)`, prev),
+                    }));
+                    alert("Jadwal rencana (Kurva S) tersimpan!");
+                  }}
+                  className="bg-[#13294B] text-white text-xs font-semibold px-4 py-2 rounded-lg"
+                >
+                  Simpan jadwal rencana
+                </button>
+              </div>
+
+              {/* 3. Item Pekerjaan (HPS) */}
+              <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-100 space-y-4">
+                <div className="flex flex-wrap justify-between items-center gap-2">
+                  <div>
+                    <h3 className="font-bold text-sm text-slate-800">
+                      Item pekerjaan (HPS) ({state.hpsItems.length} item)
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      Total nilai HPS: <strong>{formatRupiah(totalHpsAmount)}</strong>. Uraian dan satuan baku sesuai RAB/HPS; isi volume dan harga satuan.
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2 text-xs">
+                    <button
+                      onClick={handleDownloadHpsTemplate}
+                      className="border border-slate-200 hover:bg-slate-50 px-3 py-1.5 rounded-lg font-medium"
+                    >
+                      Unduh template Excel
+                    </button>
+                    <label className="border border-slate-200 hover:bg-slate-50 px-3 py-1.5 rounded-lg font-medium cursor-pointer">
+                      Impor Excel
+                      <input
+                        type="file"
+                        accept=".xlsx,.xls,.csv"
+                        onChange={handleImportHpsExcel}
+                        className="hidden"
+                      />
+                    </label>
+                    <button
+                      onClick={() => setEditingHps(!editingHps)}
+                      className="bg-[#13294B] text-white px-3.5 py-1.5 rounded-lg font-semibold flex items-center gap-1"
+                    >
+                      {editingHps ? (
                         <>
-                          <Lock className="w-3 h-3" /> Terkunci
+                          <Save className="w-3.5 h-3.5" /> Selesai Edit
                         </>
                       ) : (
                         <>
-                          <Unlock className="w-3 h-3" /> Terbuka
+                          <Edit3 className="w-3.5 h-3.5" /> Edit volume & harga
                         </>
                       )}
-                    </span>
-                    <span className="text-xs text-slate-500">
-                      Nilai total{" "}
-                      <strong className="text-sm text-slate-800">
-                        {formatRupiah(totalHpsAmount)}
-                      </strong>{" "}
-                      · {state.hpsItems.length} item
-                    </span>
+                    </button>
                   </div>
-                </div>
-
-                <div className="flex flex-wrap gap-2 text-xs">
-                  <button
-                    onClick={handleDownloadHpsTemplate}
-                    className="border border-slate-300 bg-white hover:bg-slate-50 px-3.5 py-2 rounded-lg font-semibold flex items-center gap-1.5"
-                  >
-                    <Download className="w-3.5 h-3.5" /> Unduh Excel / template
-                  </button>
-
-                  {!state.hpsLocked && (
-                    <>
-                      <label className="border border-slate-300 bg-white hover:bg-slate-50 px-3.5 py-2 rounded-lg font-semibold flex items-center gap-1.5 cursor-pointer">
-                        <Upload className="w-3.5 h-3.5" /> Impor dari Excel
-                        <input
-                          type="file"
-                          accept=".xlsx,.xls"
-                          onChange={handleImportHpsExcel}
-                          className="hidden"
-                        />
-                      </label>
-
-                      <button
-                        onClick={() => setEditingHps(!editingHps)}
-                        className="bg-[#13294B] text-white font-semibold px-4 py-2 rounded-lg flex items-center gap-1.5"
-                      >
-                        {editingHps ? (
-                          <>
-                            <Save className="w-3.5 h-3.5 text-[#FDB913]" /> Selesai edit HPS
-                          </>
-                        ) : (
-                          <>
-                            <Edit3 className="w-3.5 h-3.5 text-[#FDB913]" /> Edit volume & harga
-                          </>
-                        )}
-                      </button>
-                    </>
-                  )}
                 </div>
 
                 <input
                   type="text"
-                  placeholder="Cari uraian atau kode"
+                  placeholder="Cari kode, uraian, atau AHSP..."
                   value={hpsSearch}
                   onChange={(e) => setHpsSearch(e.target.value)}
-                  className="w-full bg-slate-100 border border-slate-200 rounded-xl p-2.5 text-xs"
+                  className="w-full max-w-sm border border-slate-300 rounded-lg px-3 py-2 text-xs"
                 />
 
-                <div className="overflow-x-auto border border-slate-200 rounded-xl max-h-[600px]">
+                <div className="overflow-x-auto border border-slate-200 rounded-xl max-h-[460px]">
                   <table className="w-full text-left text-xs">
                     <thead className="bg-slate-50 text-slate-500 uppercase border-b border-slate-200 sticky top-0">
                       <tr>
-                        <th className="p-3">Kode</th>
-                        <th className="p-3">Uraian</th>
-                        <th className="p-3 text-right">Volume</th>
-                        <th className="p-3">Sat</th>
-                        <th className="p-3 text-right">Harga Satuan</th>
-                        <th className="p-3 text-right">Jumlah</th>
-                        <th className="p-3 text-right">Bobot</th>
+                        <th className="p-2.5">Kode</th>
+                        <th className="p-2.5">Uraian Pekerjaan</th>
+                        <th className="p-2.5">Sat</th>
+                        <th className="p-2.5 text-right">Volume</th>
+                        <th className="p-2.5 text-right">Harga Satuan (Rp)</th>
+                        <th className="p-2.5 text-right">Jumlah (Rp)</th>
+                        <th className="p-2.5">AHSP</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {SEGMENTS.map((seg) => {
-                        const segItems = state.hpsItems.filter(
+                      {state.hpsItems
+                        .filter(
                           (it) =>
-                            it.segmentCode === seg.code &&
-                            (hpsSearch === "" ||
-                              it.code.toLowerCase().includes(hpsSearch.toLowerCase()) ||
-                              it.description.toLowerCase().includes(hpsSearch.toLowerCase()))
-                        );
-                        if (segItems.length === 0) return null;
-
-                        return (
-                          <React.Fragment key={seg.code}>
-                            <tr className="bg-slate-100/80 font-bold text-[#13294B]">
-                              <td colSpan={7} className="p-2.5">
-                                {seg.code} · {seg.name}
-                              </td>
-                            </tr>
-                            {segItems.map((it) => {
-                              const jumlah = it.volume * it.unitPrice;
-                              const bobot =
-                                totalHpsAmount > 0 ? (jumlah / totalHpsAmount) * 100 : 0;
-                              return (
-                                <tr key={it.id} className="border-b border-slate-100">
-                                  <td className="p-3 font-mono text-slate-600">{it.code}</td>
-                                  <td className="p-3">
-                                    <div className="text-slate-800">{it.description}</div>
-                                    {it.ahsp && (
-                                      <div className="text-[11px] text-slate-400">{it.ahsp}</div>
-                                    )}
-                                  </td>
-                                  <td className="p-3 text-right">
-                                    {editingHps ? (
-                                      <input
-                                        type="number"
-                                        step="0.01"
-                                        value={it.volume || ""}
-                                        onChange={(e) => {
-                                          const v = Number(e.target.value) || 0;
-                                          saveState((prev) => ({
-                                            ...prev,
-                                            hpsItems: prev.hpsItems.map((x) =>
-                                              x.id === it.id ? { ...x, volume: v } : x
-                                            ),
-                                          }));
-                                        }}
-                                        className="w-24 border border-slate-300 rounded px-2 py-1 text-right"
-                                      />
-                                    ) : (
-                                      it.volume.toFixed(2).replace(".", ",")
-                                    )}
-                                  </td>
-                                  <td className="p-3">{it.unit}</td>
-                                  <td className="p-3 text-right">
-                                    {editingHps ? (
-                                      <input
-                                        type="number"
-                                        value={it.unitPrice || ""}
-                                        onChange={(e) => {
-                                          const p = Number(e.target.value) || 0;
-                                          saveState((prev) => ({
-                                            ...prev,
-                                            hpsItems: prev.hpsItems.map((x) =>
-                                              x.id === it.id ? { ...x, unitPrice: p } : x
-                                            ),
-                                          }));
-                                        }}
-                                        className="w-32 border border-slate-300 rounded px-2 py-1 text-right"
-                                      />
-                                    ) : (
-                                      formatRupiah(it.unitPrice)
-                                    )}
-                                  </td>
-                                  <td className="p-3 text-right font-medium">
-                                    {formatRupiah(jumlah)}
-                                  </td>
-                                  <td className="p-3 text-right">{formatPercent(bobot, 3)}</td>
-                                </tr>
-                              );
-                            })}
-                          </React.Fragment>
-                        );
-                      })}
+                            !hpsSearch.trim() ||
+                            it.code.toLowerCase().includes(hpsSearch.toLowerCase()) ||
+                            it.description.toLowerCase().includes(hpsSearch.toLowerCase()) ||
+                            (it.ahsp || "").toLowerCase().includes(hpsSearch.toLowerCase())
+                        )
+                        .map((it) => (
+                          <tr key={it.id} className="border-b border-slate-100 hover:bg-slate-50">
+                            <td className="p-2.5 font-mono font-semibold">{it.code}</td>
+                            <td className="p-2.5">{it.description}</td>
+                            <td className="p-2.5">{it.unit}</td>
+                            <td className="p-2.5 text-right">
+                              {editingHps ? (
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  value={it.volume || ""}
+                                  onChange={(e) => {
+                                    const v = Number(e.target.value) || 0;
+                                    saveState((prev) => ({
+                                      ...prev,
+                                      hpsItems: prev.hpsItems.map((x) =>
+                                        x.id === it.id ? { ...x, volume: v } : x
+                                      ),
+                                    }));
+                                  }}
+                                  className="w-24 border border-slate-300 rounded px-2 py-1 text-right"
+                                />
+                              ) : (
+                                it.volume
+                              )}
+                            </td>
+                            <td className="p-2.5 text-right">
+                              {editingHps ? (
+                                <input
+                                  type="number"
+                                  value={it.unitPrice || ""}
+                                  onChange={(e) => {
+                                    const p = Number(e.target.value) || 0;
+                                    saveState((prev) => ({
+                                      ...prev,
+                                      hpsItems: prev.hpsItems.map((x) =>
+                                        x.id === it.id ? { ...x, unitPrice: p } : x
+                                      ),
+                                    }));
+                                  }}
+                                  className="w-32 border border-slate-300 rounded px-2 py-1 text-right"
+                                />
+                              ) : (
+                                formatRupiah(it.unitPrice)
+                              )}
+                            </td>
+                            <td className="p-2.5 text-right font-semibold">
+                              {formatRupiah(it.volume * it.unitPrice)}
+                            </td>
+                            <td className="p-2.5 text-slate-400">{it.ahsp || "-"}</td>
+                          </tr>
+                        ))}
                     </tbody>
                   </table>
                 </div>
