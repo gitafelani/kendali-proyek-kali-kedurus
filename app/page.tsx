@@ -26,6 +26,7 @@ import {
   ChevronRight,
   ChevronDown,
   ShieldCheck,
+  LocateFixed,
 } from "lucide-react";
 import { INITIAL_STATE, SEGMENTS } from "@/lib/initialData";
 import {
@@ -57,9 +58,7 @@ function PuLogoIcon({ className = "w-10 h-10" }: { className?: string }) {
       className={`${className} rounded-lg shadow shrink-0`}
       aria-label="Logo Kementerian Pekerjaan Umum"
     >
-      {/* Latar Kuning PU */}
       <rect x="0" y="0" width="100" height="100" fill="#FDB913" />
-      {/* Bingkai Luar Biru Tua */}
       <rect
         x="3"
         y="3"
@@ -69,7 +68,6 @@ function PuLogoIcon({ className = "w-10 h-10" }: { className?: string }) {
         stroke="#001489"
         strokeWidth="4.5"
       />
-      {/* Elemen Geometris Biru Tua Logo PU */}
       <path
         d="M 21 8 H 58 V 55 C 58 67 66 74 75 74 C 83 74 88 68 88 59 H 93 V 92 H 57 C 57 79 47 70 35 70 C 23 70 14 79 14 92 H 7 V 57 H 21 C 38 57 50 45 50 32 C 50 20 39 13 21 13 Z"
         fill="#001489"
@@ -142,7 +140,10 @@ export default function MonitoringNufrepApp() {
     caption: "",
     lat: -7.3168,
     lng: 112.6975,
+    imageDataUrl: "",
   });
+  const [photoUploading, setPhotoUploading] = useState(false);
+  const [gpsLoading, setGpsLoading] = useState(false);
 
   // Termin form states
   const [newTermin, setNewTermin] = useState({
@@ -435,6 +436,61 @@ export default function MonitoringNufrepApp() {
     }
     setSessionEmail(null);
     setLoaded(false);
+  };
+
+  // Photo File Compression & Selection Handler
+  const handleSelectPhotoFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setPhotoUploading(true);
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement("canvas");
+        const MAX_WIDTH = 1000;
+        const scale = img.width > MAX_WIDTH ? MAX_WIDTH / img.width : 1;
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext("2d");
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          const compressedDataUrl = canvas.toDataURL("image/jpeg", 0.75);
+          setNewPhoto((prev) => ({ ...prev, imageDataUrl: compressedDataUrl }));
+        }
+        setPhotoUploading(false);
+      };
+      img.onerror = () => {
+        setPhotoUploading(false);
+        alert("Gagal membaca file gambar. Pilih format JPG/PNG.");
+      };
+      img.src = event.target?.result as string;
+    };
+    reader.readAsDataURL(file);
+  };
+
+  // Browser GPS Handler
+  const handleGetCurrentGps = () => {
+    if (!navigator.geolocation) {
+      alert("Peramban/perangkat Anda tidak mendukung fitur GPS otomatis.");
+      return;
+    }
+    setGpsLoading(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setNewPhoto((prev) => ({
+          ...prev,
+          lat: Number(pos.coords.latitude.toFixed(6)),
+          lng: Number(pos.coords.longitude.toFixed(6)),
+        }));
+        setGpsLoading(false);
+      },
+      () => {
+        setGpsLoading(false);
+        alert("Tidak dapat mengambil lokasi GPS. Pastikan izin lokasi diaktifkan di browser.");
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
   };
 
   // Excel Handlers (Format sesuai HPS Sistem Monitoring NUFReP v1 & Template jadwal rencana NUFReP)
@@ -1624,6 +1680,32 @@ export default function MonitoringNufrepApp() {
                         </div>
 
                         <div>
+                          <label className="block font-semibold mb-1">
+                            Pilih Foto Lapangan (Kamera / Galeri)
+                          </label>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            onChange={handleSelectPhotoFile}
+                            className="w-full bg-white border border-slate-300 rounded-lg p-1.5 file:mr-3 file:py-1 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-[#13294B] file:text-white hover:file:bg-slate-800"
+                          />
+                          {photoUploading && (
+                            <p className="text-[11px] text-amber-700 mt-1">
+                              Memproses dan mengompresi foto...
+                            </p>
+                          )}
+                          {newPhoto.imageDataUrl && (
+                            <div className="mt-2 relative rounded-lg overflow-hidden border border-slate-200 bg-white">
+                              <img
+                                src={newPhoto.imageDataUrl}
+                                alt="Pratinjau foto"
+                                className="w-full h-36 object-cover"
+                              />
+                            </div>
+                          )}
+                        </div>
+
+                        <div>
                           <label className="block font-semibold mb-1">Keterangan Foto</label>
                           <input
                             type="text"
@@ -1634,31 +1716,53 @@ export default function MonitoringNufrepApp() {
                           />
                         </div>
 
-                        <div className="grid grid-cols-2 gap-2">
-                          <div>
-                            <label className="block font-semibold mb-1">Latitude GPS</label>
-                            <input
-                              type="number"
-                              step="0.0001"
-                              value={newPhoto.lat}
-                              onChange={(e) => setNewPhoto({ ...newPhoto, lat: Number(e.target.value) })}
-                              className="w-full bg-white border border-slate-300 rounded-lg p-2"
-                            />
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between">
+                            <span className="font-semibold">Koordinat Lokasi (GPS)</span>
+                            <button
+                              type="button"
+                              onClick={handleGetCurrentGps}
+                              disabled={gpsLoading}
+                              className="text-[11px] bg-white border border-slate-300 hover:bg-slate-100 text-[#13294B] font-semibold px-2.5 py-1 rounded-md flex items-center gap-1"
+                            >
+                              <LocateFixed className="w-3 h-3 text-amber-600" />
+                              {gpsLoading ? "Mencari GPS..." : "Ambil GPS Saat Ini"}
+                            </button>
                           </div>
-                          <div>
-                            <label className="block font-semibold mb-1">Longitude GPS</label>
-                            <input
-                              type="number"
-                              step="0.0001"
-                              value={newPhoto.lng}
-                              onChange={(e) => setNewPhoto({ ...newPhoto, lng: Number(e.target.value) })}
-                              className="w-full bg-white border border-slate-300 rounded-lg p-2"
-                            />
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className="block text-[11px] text-slate-500 mb-0.5">Latitude</label>
+                              <input
+                                type="number"
+                                step="0.000001"
+                                value={newPhoto.lat}
+                                onChange={(e) =>
+                                  setNewPhoto({ ...newPhoto, lat: Number(e.target.value) })
+                                }
+                                className="w-full bg-white border border-slate-300 rounded-lg p-2"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[11px] text-slate-500 mb-0.5">Longitude</label>
+                              <input
+                                type="number"
+                                step="0.000001"
+                                value={newPhoto.lng}
+                                onChange={(e) =>
+                                  setNewPhoto({ ...newPhoto, lng: Number(e.target.value) })
+                                }
+                                className="w-full bg-white border border-slate-300 rounded-lg p-2"
+                              />
+                            </div>
                           </div>
                         </div>
 
                         <button
                           onClick={() => {
+                            if (!newPhoto.imageDataUrl) {
+                              alert("Pilih file foto terlebih dahulu sebelum menyimpan.");
+                              return;
+                            }
                             const created: PhotoReport = {
                               id: `ph-${Date.now()}`,
                               date: new Date().toLocaleDateString("id-ID"),
@@ -1668,18 +1772,16 @@ export default function MonitoringNufrepApp() {
                               lat: newPhoto.lat,
                               lng: newPhoto.lng,
                               uploader: currentDisplayName,
-                              imageUrl: `https://placehold.co/600x400/13294B/FDB913?text=Foto+${newPhoto.segmentCode}+(${encodeURIComponent(
-                                newPhoto.stage
-                              )})`,
+                              imageUrl: newPhoto.imageDataUrl,
                             };
                             saveState((prev) => ({
                               ...prev,
                               photos: [created, ...prev.photos],
                               logs: addLog(`mengunggah foto lapangan segmen ${created.segmentCode}`, prev),
                             }));
-                            setNewPhoto({ ...newPhoto, caption: "" });
+                            setNewPhoto({ ...newPhoto, caption: "", imageDataUrl: "" });
                           }}
-                          className="bg-[#13294B] text-white font-semibold px-4 py-2 rounded-lg"
+                          className="bg-[#13294B] hover:bg-slate-800 text-white font-semibold px-4 py-2 rounded-lg"
                         >
                           Simpan Laporan Foto
                         </button>
@@ -1691,21 +1793,28 @@ export default function MonitoringNufrepApp() {
                     <h3 className="font-bold text-sm text-slate-800">
                       Peta titik pekerjaan (Kali Kedurus, Kota Surabaya)
                     </h3>
-                    <div className="rounded-xl overflow-hidden border border-slate-200 h-64 bg-slate-100 relative">
+                    <div className="rounded-xl overflow-hidden border border-slate-200 h-72 bg-slate-100 relative">
                       <iframe
                         title="Peta Kali Kedurus Kota Surabaya"
                         className="w-full h-full border-0"
-                        src="https://www.openstreetmap.org/export/embed.html?bbox=112.6600%2C-7.3350%2C112.7350%2C-7.2950&layer=mapnik&marker=-7.3168%2C112.6975"
+                        src={`https://www.openstreetmap.org/export/embed.html?bbox=${
+                          newPhoto.lng - 0.03
+                        }%2C${newPhoto.lat - 0.02}%2C${newPhoto.lng + 0.03}%2C${
+                          newPhoto.lat + 0.02
+                        }&layer=mapnik&marker=${newPhoto.lat}%2C${newPhoto.lng}`}
                       />
                     </div>
+                    <p className="text-[11px] text-slate-500">
+                      Titik peta saat ini: {newPhoto.lat}, {newPhoto.lng}
+                    </p>
                   </div>
                 </div>
 
                 {state.photos.length > 0 && (
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-6">
                     {state.photos.map((ph) => (
-                      <div key={ph.id} className="border border-slate-200 rounded-xl overflow-hidden bg-white">
-                        <img src={ph.imageUrl} alt={ph.caption} className="w-full h-40 object-cover" />
+                      <div key={ph.id} className="border border-slate-200 rounded-xl overflow-hidden bg-white shadow-sm">
+                        <img src={ph.imageUrl} alt={ph.caption} className="w-full h-44 object-cover" />
                         <div className="p-3 text-xs space-y-1">
                           <div className="font-bold text-slate-800">
                             {ph.segmentCode} · {ph.stage}
@@ -1713,6 +1822,9 @@ export default function MonitoringNufrepApp() {
                           <div className="text-slate-600">{ph.caption}</div>
                           <div className="text-[11px] text-slate-400 flex items-center gap-1">
                             <MapPin className="w-3 h-3" /> {ph.lat}, {ph.lng} · {ph.date}
+                          </div>
+                          <div className="text-[11px] text-slate-400">
+                            Diunggah oleh: {ph.uploader}
                           </div>
                         </div>
                       </div>
