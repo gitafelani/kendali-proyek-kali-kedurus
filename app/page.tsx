@@ -93,6 +93,14 @@ function formatPercent(num: number, digits = 2): string {
   return `${(num || 0).toFixed(digits).replace(".", ",")}%`;
 }
 
+function escapeHtml(str: string): string {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
 export default function MonitoringNufrepApp() {
   // Auth states
   const [authChecking, setAuthChecking] = useState(true);
@@ -402,6 +410,7 @@ export default function MonitoringNufrepApp() {
         totalRp: segTotalRp,
         weight,
         progress: segProgress,
+        contribution: (segProgress * weight) / 100,
         openIssues,
         statusLabel,
       };
@@ -493,7 +502,7 @@ export default function MonitoringNufrepApp() {
     );
   };
 
-  // Excel Handlers (Format sesuai HPS Sistem Monitoring NUFReP v1 & Template jadwal rencana NUFReP)
+  // Excel Handlers (Format sesuai HPS Sistem Monitoring NUFReP & Template jadwal rencana NUFReP)
   const handleDownloadHpsTemplate = () => {
     const aoa: (string | number | null)[][] = [
       ["Kode", "Uraian", "Satuan", "Volume", "Harga Satuan (Rp)", "Jumlah (Rp)", "Kode analisa"],
@@ -673,12 +682,569 @@ export default function MonitoringNufrepApp() {
     XLSX.writeFile(wb, `Ekspor_Monitoring_NUFReP_${selectedYear}.xlsx`);
   };
 
-  const handlePrintPdf = (label: string) => {
+  // ---------------- CETAK PDF RESMI SESUAI FORMAT LAPORAN PROGRES MINGGUAN ----------------
+  const handlePrintOfficialReport = (targetWeekNumber?: number) => {
+    const reportWeek =
+      typeof targetWeekNumber === "number" ? targetWeekNumber : latestApprovedWeek;
+
     saveState((prev) => ({
       ...prev,
-      logs: addLog(`mencetak ${label}`, prev),
+      logs: addLog(`mencetak laporan progres minggu ke-${reportWeek}`, prev),
     }));
-    setTimeout(() => window.print(), 150);
+
+    // Hitung realisasi sampai targetWeekNumber (atau minggu disetujui terakhir)
+    const effectiveWeekForCalc = reportWeek > 0 ? reportWeek : latestApprovedWeek;
+    let totalRealizedRp = 0;
+    const computedSegments = SEGMENTS.map((seg) => {
+      const segItems = state.hpsItems.filter((it) => it.segmentCode === seg.code);
+      const segTotalRp = segItems.reduce((s, it) => s + it.volume * it.unitPrice, 0);
+      const weight = totalHpsAmount > 0 ? (segTotalRp / totalHpsAmount) * 100 : 0;
+
+      let segRealizedRp = 0;
+      for (const it of segItems) {
+        // Jika mencetak minggu yang sedang dipilih dan belum disetujui, hitung kumulatif s.d. minggu tsb (termasuk draft)
+        const cumVol = getCumulativeVolumeForItem(it.id, effectiveWeekForCalc, true);
+        segRealizedRp += Math.min(it.volume, cumVol) * it.unitPrice;
+      }
+      totalRealizedRp += segRealizedRp;
+      const segProgress = segTotalRp > 0 ? (segRealizedRp / segTotalRp) * 100 : 0;
+      const contribution = (segProgress * weight) / 100;
+      const openIssuesCount = state.issues.filter(
+        (iss) => iss.segmentCode === seg.code && iss.status !== "Selesai"
+      ).length;
+
+      let statusText = "Belum mulai";
+      if (effectiveWeekForCalc > 0 || segProgress > 0) {
+        statusText = openIssuesCount > 0 ? "Perlu Perhatian" : "Aman";
+      }
+
+      return {
+        code: seg.code,
+        name: seg.name,
+        totalRp: segTotalRp,
+        weight,
+        progress: segProgress,
+        contribution,
+        statusText,
+      };
+    });
+
+    const overallRealPct = totalHpsAmount > 0 ? (totalRealizedRp / totalHpsAmount) * 100 : 0;
+    const planTarget =
+      effectiveWeekForCalc > 0 && state.planCurve[effectiveWeekForCalc - 1] !== undefined
+        ? state.planCurve[effectiveWeekForCalc - 1]
+        : null;
+    const devPct = planTarget !== null ? overallRealPct - planTarget : null;
+
+    // SVG Kurva S untuk cetak PDF
+    const maxWeeks = Math.max(40, state.planCurve.length || 40);
+    const svgW = 720;
+    const svgH = 220;
+    const padL = 48;
+    const padR = 20;
+    const padT = 18;
+    const padB = 28;
+    const plotW = svgW - padL - padR;
+    const plotH = svgH - padT - padB;
+
+    const getX = (w: number) => padL + (Math.min(w, maxWeeks) / maxWeeks) * plotW;
+    const getY = (pct: number) => padT + plotH - (Math.min(Math.max(pct, 0), 100) / 100) * plotH;
+
+    let planPolyline = "";
+    if (state.planCurve.length > 0) {
+      const pts = [`${getX(0)},${getY(0)}`];
+      state.planCurve.forEach((p, idx) => {
+        pts.push(`${getX(idx + 1)},${getY(p)}`);
+      });
+      planPolyline = `<polyline fill="none" stroke="#2563EB" stroke-width="2" stroke-dasharray="5,4" points="${pts.join(
+        " "
+      )}" />`;
+    }
+
+    const actualPtsList = [`${getX(0)},${getY(0)}`];
+    approvedWeeks.forEach((rep) => {
+      let val = 0;
+      for (const it of state.hpsItems) {
+        const cumVol = getCumulativeVolumeForItem(it.id, rep.week, false);
+        val += Math.min(it.volume, cumVol) * it.unitPrice;
+      }
+      const pct = totalHpsAmount > 0 ? (val / totalHpsAmount) * 100 : 0;
+      actualPtsList.push(`${getX(rep.week)},${getY(pct)}`);
+    });
+    const lastActualPt = actualPtsList[actualPtsList.length - 1].split(",");
+    const actualPolyline = `<polyline fill="none" stroke="#13294B" stroke-width="2.5" points="${actualPtsList.join(
+      " "
+    )}" /><circle cx="${lastActualPt[0]}" cy="${lastActualPt[1]}" r="4.5" fill="#13294B" /><text x="${
+      Number(lastActualPt[0]) + 8
+    }" y="${
+      Number(lastActualPt[1]) - 6
+    }" font-size="11" font-weight="bold" fill="#13294B">${formatPercent(overallRealPct)}</text>`;
+
+    let terminPolyline = "";
+    if (state.termins.length > 0) {
+      const tPts = [`${getX(0)},${getY(0)}`];
+      state.termins.forEach((t, idx) => {
+        tPts.push(`${getX((idx + 1) * 10)},${getY(t.cumulativePercent)}`);
+      });
+      terminPolyline = `<polyline fill="none" stroke="#10B981" stroke-width="2" points="${tPts.join(
+        " "
+      )}" />`;
+    }
+
+    let yGridHtml = "";
+    [0, 20, 40, 60, 80, 100].forEach((val) => {
+      const y = getY(val);
+      yGridHtml += `<line x1="${padL}" y1="${y}" x2="${
+        svgW - padR
+      }" y2="${y}" stroke="#E2E8F0" stroke-width="1" />`;
+      yGridHtml += `<text x="${padL - 8}" y="${
+        y + 4
+      }" text-anchor="end" font-size="10" fill="#64748B">${val} %</text>`;
+    });
+
+    let xLabelsHtml = `<text x="${getX(0)}" y="${
+      svgH - 8
+    }" text-anchor="middle" font-size="10" fill="#64748B">Mulai</text>`;
+    for (let w = 5; w <= maxWeeks; w += 5) {
+      xLabelsHtml += `<text x="${getX(w)}" y="${
+        svgH - 8
+      }" text-anchor="middle" font-size="10" fill="#64748B">M${w}</text>`;
+    }
+
+    const kurvaSvg = `
+      <svg viewBox="0 0 ${svgW} ${svgH}" width="100%" height="190" xmlns="http://www.w3.org/2000/svg">
+        ${yGridHtml}
+        <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${
+      padT + plotH
+    }" stroke="#94A3B8" stroke-width="1" stroke-dasharray="3,3" />
+        ${xLabelsHtml}
+        ${planPolyline}
+        ${terminPolyline}
+        ${actualPolyline}
+      </svg>
+    `;
+
+    const openIssues = state.issues.filter((i) => i.status !== "Selesai");
+    const now = new Date();
+    const printDateStr = new Intl.DateTimeFormat("id-ID", {
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+    }).format(now);
+    const printTimeStr = `${String(now.getHours()).padStart(2, "0")}.${String(
+      now.getMinutes()
+    ).padStart(2, "0")}`;
+
+    const docTitle = `Laporan Progres Minggu ke-${reportWeek} - ${state.projectInfo.namaPaket}`;
+
+    const segmentRowsHtml = computedSegments
+      .map(
+        (s) => `
+        <tr>
+          <td style="font-weight:600;">${escapeHtml(s.code)}</td>
+          <td>${escapeHtml(s.name)}</td>
+          <td style="text-align:right;">${
+            s.totalRp > 0 ? formatRupiah(s.totalRp) : ""
+          }</td>
+          <td style="text-align:right;">${formatPercent(s.weight)}</td>
+          <td style="text-align:right;">${formatPercent(s.progress)}</td>
+          <td style="text-align:right;">${formatPercent(s.contribution)}</td>
+          <td>${escapeHtml(s.statusText)}</td>
+        </tr>
+      `
+      )
+      .join("");
+
+    const issuesHtml =
+      openIssues.length === 0
+        ? `<p style="font-size:10.5px; color:#334155; margin:6px 0 0 0;">Tidak ada kendala terbuka.</p>`
+        : `<table class="data-table" style="margin-top:6px;">
+            <thead>
+              <tr>
+                <th style="width:75px;">Tanggal</th>
+                <th style="width:65px;">Segmen</th>
+                <th style="width:90px;">Kategori</th>
+                <th>Uraian Kendala</th>
+                <th style="width:120px;">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${openIssues
+                .map(
+                  (iss) => `
+                <tr>
+                  <td>${escapeHtml(iss.date)}</td>
+                  <td>${escapeHtml(iss.segmentCode)}</td>
+                  <td>${escapeHtml(iss.category)}</td>
+                  <td>${escapeHtml(iss.description)}</td>
+                  <td>${escapeHtml(iss.status)}</td>
+                </tr>`
+                )
+                .join("")}
+            </tbody>
+          </table>`;
+
+    const printHtml = `
+      <!DOCTYPE html>
+      <html lang="id">
+      <head>
+        <meta charset="UTF-8" />
+        <title>${escapeHtml(docTitle)}</title>
+        <style>
+          @page {
+            size: A4 portrait;
+            margin: 14mm 15mm 14mm 15mm;
+          }
+          body {
+            font-family: Arial, Helvetica, sans-serif;
+            color: #1E293B;
+            margin: 0;
+            padding: 0;
+            font-size: 11px;
+            line-height: 1.4;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+          }
+          .kop-header {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            border-bottom: 3px solid #13294B;
+            padding-bottom: 10px;
+            margin-bottom: 14px;
+          }
+          .kop-text {
+            flex: 1;
+          }
+          .kop-kementerian {
+            font-size: 13px;
+            font-weight: 800;
+            color: #13294B;
+            letter-spacing: 0.3px;
+          }
+          .kop-ditjen {
+            font-size: 11.5px;
+            font-weight: 700;
+            color: #1E293B;
+          }
+          .kop-balai {
+            font-size: 11px;
+            font-weight: 700;
+            color: #334155;
+          }
+          .report-title-box {
+            text-align: center;
+            margin-bottom: 14px;
+          }
+          .report-title {
+            font-size: 14px;
+            font-weight: 800;
+            color: #13294B;
+            text-transform: uppercase;
+            margin: 0;
+          }
+          .report-subtitle {
+            font-size: 10.5px;
+            color: #64748B;
+            margin-top: 2px;
+          }
+          .section-bar {
+            background-color: #13294B;
+            color: #FFFFFF;
+            font-weight: 700;
+            font-size: 11px;
+            padding: 5px 10px;
+            margin-top: 12px;
+            margin-bottom: 6px;
+            border-left: 4px solid #FDB913;
+          }
+          .info-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 10.5px;
+          }
+          .info-table td {
+            padding: 4px 6px;
+            border-bottom: 1px solid #E2E8F0;
+            vertical-align: top;
+          }
+          .info-label {
+            width: 210px;
+            color: #475569;
+            font-weight: 600;
+          }
+          .info-val {
+            color: #0F172A;
+            font-weight: 600;
+          }
+          .summary-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 8px;
+            margin-top: 6px;
+          }
+          .summary-card {
+            border: 1px solid #CBD5E1;
+            border-radius: 6px;
+            padding: 8px 10px;
+            background: #F8FAFC;
+          }
+          .summary-card-label {
+            font-size: 9.5px;
+            color: #64748B;
+          }
+          .summary-card-val {
+            font-size: 14px;
+            font-weight: 800;
+            color: #13294B;
+            margin-top: 2px;
+          }
+          .summary-note {
+            font-size: 10px;
+            color: #475569;
+            margin-top: 6px;
+          }
+          .curve-box {
+            border: 1px solid #E2E8F0;
+            border-radius: 6px;
+            padding: 8px;
+            margin-top: 4px;
+          }
+          .curve-legend {
+            font-size: 9.5px;
+            color: #475569;
+            margin-top: 4px;
+          }
+          .data-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 10px;
+          }
+          .data-table th {
+            background-color: #F1F5F9;
+            color: #334155;
+            font-weight: 700;
+            text-align: left;
+            padding: 5px 6px;
+            border: 1px solid #CBD5E1;
+          }
+          .data-table td {
+            padding: 4.5px 6px;
+            border: 1px solid #CBD5E1;
+            vertical-align: top;
+          }
+          .sign-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 16px;
+            margin-top: 24px;
+            text-align: center;
+            font-size: 10.5px;
+            page-break-inside: avoid;
+          }
+          .sign-space {
+            height: 58px;
+          }
+          .footer-meta {
+            margin-top: 18px;
+            padding-top: 8px;
+            border-top: 1px solid #CBD5E1;
+            font-size: 9px;
+            color: #64748B;
+            font-style: italic;
+          }
+        </style>
+      </head>
+      <body>
+        <div class="kop-header">
+          <svg viewBox="0 0 100 100" width="46" height="46" xmlns="http://www.w3.org/2000/svg">
+            <rect x="0" y="0" width="100" height="100" fill="#FDB913" />
+            <rect x="3" y="3" width="94" height="94" fill="none" stroke="#001489" stroke-width="4.5" />
+            <path d="M 21 8 H 58 V 55 C 58 67 66 74 75 74 C 83 74 88 68 88 59 H 93 V 92 H 57 C 57 79 47 70 35 70 C 23 70 14 79 14 92 H 7 V 57 H 21 C 38 57 50 45 50 32 C 50 20 39 13 21 13 Z" fill="#001489" />
+          </svg>
+          <div class="kop-text">
+            <div class="kop-kementerian">KEMENTERIAN PEKERJAAN UMUM</div>
+            <div class="kop-ditjen">DIREKTORAT JENDERAL SUMBER DAYA AIR</div>
+            <div class="kop-balai">BALAI BESAR WILAYAH SUNGAI BRANTAS</div>
+          </div>
+        </div>
+
+        <div class="report-title-box">
+          <h1 class="report-title">LAPORAN PROGRES FISIK MINGGUAN</h1>
+          <div class="report-subtitle">
+            ${
+              reportWeek === 0 && approvedWeeks.length === 0
+                ? "Belum ada laporan mingguan yang disetujui"
+                : `Periode Minggu ke-${reportWeek} (${
+                    activeReport ? activeReport.status : "Disetujui"
+                  })`
+            }
+          </div>
+        </div>
+
+        <div class="section-bar">A. Data Paket</div>
+        <table class="info-table">
+          <tr>
+            <td class="info-label">Nama paket</td>
+            <td class="info-val">${escapeHtml(state.projectInfo.namaPaket)}</td>
+          </tr>
+          <tr>
+            <td class="info-label">Nomor / tanggal kontrak</td>
+            <td class="info-val">${escapeHtml(state.projectInfo.nomorKontrak || "-")} / ${escapeHtml(
+      state.projectInfo.tanggalKontrak || "-"
+    )}</td>
+          </tr>
+          <tr>
+            <td class="info-label">Nilai kontrak</td>
+            <td class="info-val">${
+              state.projectInfo.nilaiKontrak > 0
+                ? formatRupiah(state.projectInfo.nilaiKontrak)
+                : "-"
+            }</td>
+          </tr>
+          <tr>
+            <td class="info-label">Kontraktor pelaksana</td>
+            <td class="info-val">${escapeHtml(state.projectInfo.kontraktorPelaksana || "-")}</td>
+          </tr>
+          <tr>
+            <td class="info-label">Konsultan supervisi</td>
+            <td class="info-val">${escapeHtml(state.projectInfo.konsultanSupervisi || "-")}</td>
+          </tr>
+          <tr>
+            <td class="info-label">Lokasi</td>
+            <td class="info-val">${escapeHtml(state.projectInfo.lokasi || "-")}</td>
+          </tr>
+          <tr>
+            <td class="info-label">Sumber dana / TA</td>
+            <td class="info-val">${escapeHtml(state.projectInfo.sumberDana || "-")}</td>
+          </tr>
+          <tr>
+            <td class="info-label">Tanggal SPMK / masa pelaksanaan</td>
+            <td class="info-val">${escapeHtml(state.projectInfo.tanggalSpmk || "-")} / ${
+      state.projectInfo.masaPelaksanaan > 0
+        ? `${state.projectInfo.masaPelaksanaan} hari kalender`
+        : "-"
+    }</td>
+          </tr>
+        </table>
+
+        <div class="section-bar">B. Ringkasan Progres</div>
+        <div class="summary-grid">
+          <div class="summary-card">
+            <div class="summary-card-label">Realisasi fisik</div>
+            <div class="summary-card-val">${formatPercent(overallRealPct)}</div>
+          </div>
+          <div class="summary-card">
+            <div class="summary-card-label">${
+              planTarget !== null ? "Rencana" : "Rencana (belum diisi)"
+            }</div>
+            <div class="summary-card-val">${
+              planTarget !== null ? formatPercent(planTarget) : "—"
+            }</div>
+          </div>
+          <div class="summary-card">
+            <div class="summary-card-label">Deviasi</div>
+            <div class="summary-card-val">${
+              devPct !== null ? `${devPct >= 0 ? "+" : ""}${formatPercent(devPct)}` : "—"
+            }</div>
+          </div>
+          <div class="summary-card">
+            <div class="summary-card-label">Status</div>
+            <div class="summary-card-val" style="font-size:12px;">${
+              effectiveWeekForCalc === 0 ? "Belum mulai" : "Berjalan"
+            }</div>
+          </div>
+        </div>
+        <div class="summary-note">
+          Nilai HPS (sebelum PPN): <strong>${
+            totalHpsAmount > 0 ? formatRupiah(totalHpsAmount) : "belum diisi"
+          }</strong> &nbsp;·&nbsp; Nilai terealisasi: <strong>${
+      totalRealizedRp > 0 ? formatRupiah(totalRealizedRp) : "-"
+    }</strong>
+        </div>
+
+        <div class="section-bar">C. Kurva S</div>
+        <div class="curve-box">
+          ${kurvaSvg}
+          <div class="curve-legend">
+            Garis putus-putus biru = rencana &nbsp;·&nbsp; garis biru tua = realisasi &nbsp;·&nbsp; garis hijau = rencana pencairan
+          </div>
+        </div>
+
+        <div class="section-bar">D. Progres per Segmen</div>
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th style="width:45px;">Kode</th>
+              <th>Segmen</th>
+              <th style="width:115px; text-align:right;">Nilai (Rp)</th>
+              <th style="width:55px; text-align:right;">Bobot</th>
+              <th style="width:65px; text-align:right;">Progres segmen</th>
+              <th style="width:65px; text-align:right;">Kontribusi</th>
+              <th style="width:80px;">Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${segmentRowsHtml}
+          </tbody>
+        </table>
+
+        <div class="section-bar">E. Kendala yang Belum Selesai (${openIssues.length})</div>
+        ${issuesHtml}
+
+        <div class="section-bar">F. Laporan Foto</div>
+        <p style="font-size:10.5px; color:#334155; margin:6px 0 0 0;">
+          ${state.photos.length} foto tercatat; ${
+      state.photos.length
+    } foto dalam 7 hari terakhir. Rincian foto dan titik lokasi dapat dilihat di aplikasi.
+        </p>
+
+        <div class="sign-grid">
+          <div>
+            <div>Dibuat oleh,</div>
+            <div style="font-weight:700;">Kontraktor Pelaksana</div>
+            <div class="sign-space"></div>
+            <div>(..................................................)</div>
+          </div>
+          <div>
+            <div>Diperiksa oleh,</div>
+            <div style="font-weight:700;">Konsultan Supervisi</div>
+            <div class="sign-space"></div>
+            <div>(..................................................)</div>
+          </div>
+          <div>
+            <div>Disetujui oleh,</div>
+            <div style="font-weight:700;">Pejabat Pembuat Komitmen</div>
+            <div class="sign-space"></div>
+            <div>(..................................................)</div>
+          </div>
+        </div>
+
+        <div class="footer-meta">
+          Dicetak dari Sistem Monitoring NUFReP oleh ${escapeHtml(currentRole)} (${escapeHtml(
+      currentDisplayName
+    )}) pada ${printDateStr} pukul ${printTimeStr}.
+        </div>
+
+        <script>
+          window.onload = function() {
+            setTimeout(function() {
+              window.print();
+            }, 250);
+          };
+        </script>
+      </body>
+      </html>
+    `;
+
+    const printWindow = window.open("", "_blank", "width=950,height=850");
+    if (!printWindow) {
+      alert("Pop-up diblokir oleh browser. Izinkan pop-up untuk situs ini agar dapat mencetak PDF.");
+      return;
+    }
+    printWindow.document.open();
+    printWindow.document.write(printHtml);
+    printWindow.document.close();
   };
 
   const activeReport =
@@ -1858,7 +2424,7 @@ export default function MonitoringNufrepApp() {
                 </div>
 
                 <button
-                  onClick={() => handlePrintPdf(`laporan progres minggu ke-${activeReport.week}`)}
+                  onClick={() => handlePrintOfficialReport(activeReport.week)}
                   className="no-print border border-slate-200 hover:bg-slate-50 px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5"
                 >
                   <Printer className="w-3.5 h-3.5" /> Cetak / PDF
@@ -2256,7 +2822,7 @@ export default function MonitoringNufrepApp() {
               <div className="flex justify-between items-center">
                 <h2 className="text-lg font-bold text-slate-800">Rekapitulasi & riwayat</h2>
                 <button
-                  onClick={() => handlePrintPdf(`laporan progres minggu ke-${latestApprovedWeek}`)}
+                  onClick={() => handlePrintOfficialReport(latestApprovedWeek)}
                   className="no-print bg-[#13294B] text-white text-xs font-semibold px-4 py-2 rounded-lg flex items-center gap-1.5"
                 >
                   <Printer className="w-3.5 h-3.5" /> Cetak / PDF laporan
