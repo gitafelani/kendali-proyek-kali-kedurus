@@ -908,7 +908,7 @@ export default function MonitoringNufrepApp() {
                     <div className="flex justify-between items-center bg-slate-50 p-2.5 rounded-lg border-l-4 border-rose-500">
                       <span>Terlambat</span>
                       <span className="font-bold text-rose-600 text-sm">
-                        {segmentStats.filter((s) => s.statusLabel === "Terlambat").length}
+                        {segmentStats.filter((s) => (s.statusLabel as string) === "Terlambat").length}
                       </span>
                     </div>
                     <div className="flex justify-between items-center bg-slate-50 p-2.5 rounded-lg border-l-4 border-amber-400">
