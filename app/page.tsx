@@ -427,7 +427,7 @@ export default function MonitoringNufrepApp() {
     setLoaded(false);
   };
 
-  // Excel Handlers (Format sesuai HPS Sistem Monitoring NUFReP & Template jadwal rencana NUFReP)
+  // Excel Handlers
   const handleDownloadHpsTemplate = () => {
     const aoa: (string | number | null)[][] = [
       ["Kode", "Uraian", "Satuan", "Volume", "Harga Satuan (Rp)", "Jumlah (Rp)", "Kode analisa"],
@@ -694,13 +694,13 @@ export default function MonitoringNufrepApp() {
       actualPtsList.push(`${getX(rep.week)},${getY(pct)}`);
     });
     const lastActualPt = actualPtsList[actualPtsList.length - 1].split(",");
-    const actualPolyline = `<polyline fill="none" stroke="#27272A" stroke-width="2.5" points="${actualPtsList.join(
+    const actualPolyline = `<polyline fill="none" stroke="#4338CA" stroke-width="2.5" points="${actualPtsList.join(
       " "
-    )}" /><circle cx="${lastActualPt[0]}" cy="${lastActualPt[1]}" r="4.5" fill="#27272A" /><text x="${
+    )}" /><circle cx="${lastActualPt[0]}" cy="${lastActualPt[1]}" r="4.5" fill="#4338CA" /><text x="${
       Number(lastActualPt[0]) + 8
     }" y="${
       Number(lastActualPt[1]) - 6
-    }" font-size="11" font-weight="bold" fill="#27272A">${formatPercent(overallRealPct)}</text>`;
+    }" font-size="11" font-weight="bold" fill="#4338CA">${formatPercent(overallRealPct)}</text>`;
 
     let terminPolyline = "";
     if (state.termins.length > 0) {
@@ -831,7 +831,7 @@ export default function MonitoringNufrepApp() {
             display: flex;
             align-items: center;
             gap: 14px;
-            border-bottom: 3px solid #27272A;
+            border-bottom: 3px solid #4338CA;
             padding-bottom: 10px;
             margin-bottom: 14px;
           }
@@ -841,7 +841,7 @@ export default function MonitoringNufrepApp() {
           .kop-kementerian {
             font-size: 13px;
             font-weight: 800;
-            color: #27272A;
+            color: #1E1B4B;
             letter-spacing: 0.3px;
           }
           .kop-ditjen {
@@ -861,7 +861,7 @@ export default function MonitoringNufrepApp() {
           .report-title {
             font-size: 14px;
             font-weight: 800;
-            color: #27272A;
+            color: #1E1B4B;
             text-transform: uppercase;
             margin: 0;
           }
@@ -871,14 +871,14 @@ export default function MonitoringNufrepApp() {
             margin-top: 2px;
           }
           .section-bar {
-            background-color: #27272A;
+            background-color: #1E1B4B;
             color: #FFFFFF;
             font-weight: 700;
             font-size: 11px;
             padding: 5px 10px;
             margin-top: 12px;
             margin-bottom: 6px;
-            border-left: 4px solid #C2410C;
+            border-left: 4px solid #4338CA;
           }
           .info-table {
             width: 100%;
@@ -918,7 +918,7 @@ export default function MonitoringNufrepApp() {
           .summary-card-val {
             font-size: 14px;
             font-weight: 800;
-            color: #27272A;
+            color: #1E1B4B;
             margin-top: 2px;
           }
           .summary-note {
@@ -1089,7 +1089,7 @@ export default function MonitoringNufrepApp() {
         <div class="curve-box">
           ${kurvaSvg}
           <div class="curve-legend">
-            Garis putus-putus biru = rencana &nbsp;·&nbsp; garis biru tua = realisasi &nbsp;·&nbsp; garis hijau = rencana pencairan
+            Garis putus-putus biru = rencana &nbsp;·&nbsp; garis indigo = realisasi &nbsp;·&nbsp; garis hijau = rencana pencairan
           </div>
         </div>
 
@@ -1202,7 +1202,7 @@ export default function MonitoringNufrepApp() {
   // ---------------- LOGIN SCREEN ----------------
   if (authChecking) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#27272A] text-white text-sm">
+      <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC] text-slate-700 text-sm">
         Memeriksa sesi autentikasi...
       </div>
     );
@@ -1210,14 +1210,14 @@ export default function MonitoringNufrepApp() {
 
   if (!sessionEmail) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-[#27272A] via-[#1a3663] to-[#0e1f3a] p-4">
-        <div className="bg-white w-full max-w-md rounded-2xl shadow-2xl overflow-hidden">
-          <div className="bg-[#27272A] p-6 text-white border-b-4 border-[#C2410C]">
+      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-100 via-indigo-50/50 to-slate-200 p-4">
+        <div className="bg-white w-full max-w-md rounded-2xl shadow-xl border border-slate-200 overflow-hidden">
+          <div className="bg-white p-6 text-slate-800 border-b-4 border-[#4338CA]">
             <div className="flex items-center gap-3">
               <PuLogoIcon className="w-11 h-11" />
               <div>
-                <div className="font-bold text-lg leading-tight">Monitoring NUFReP</div>
-                <div className="text-xs text-slate-300">
+                <div className="font-bold text-lg leading-tight text-slate-900">Monitoring NUFReP</div>
+                <div className="text-xs text-slate-500">
                   Pengendali Banjir Kali Kedurus Di Kota Surabaya
                 </div>
               </div>
@@ -1246,7 +1246,7 @@ export default function MonitoringNufrepApp() {
                 placeholder="operator"
                 value={loginInput}
                 onChange={(e) => setLoginInput(e.target.value)}
-                className="w-full border border-slate-300 rounded-lg px-3 py-2.5 focus:outline-none focus:border-[#27272A]"
+                className="w-full border border-slate-300 rounded-lg px-3 py-2.5 focus:outline-none focus:border-[#4338CA]"
               />
             </div>
 
@@ -1258,16 +1258,16 @@ export default function MonitoringNufrepApp() {
                 placeholder="••••••••"
                 value={loginPassword}
                 onChange={(e) => setLoginPassword(e.target.value)}
-                className="w-full border border-slate-300 rounded-lg px-3 py-2.5 focus:outline-none focus:border-[#27272A]"
+                className="w-full border border-slate-300 rounded-lg px-3 py-2.5 focus:outline-none focus:border-[#4338CA]"
               />
             </div>
 
             <button
               type="submit"
               disabled={loginLoading}
-              className="w-full bg-[#27272A] hover:bg-slate-800 text-white font-bold text-xs py-3 rounded-lg transition flex items-center justify-center gap-2"
+              className="w-full bg-[#4338CA] hover:bg-indigo-800 text-white font-bold text-xs py-3 rounded-lg transition flex items-center justify-center gap-2"
             >
-              <ShieldCheck className="w-4 h-4 text-[#C2410C]" />
+              <ShieldCheck className="w-4 h-4 text-indigo-200" />
               {loginLoading ? "Memverifikasi akun..." : "Masuk Sistem"}
             </button>
           </form>
@@ -1278,7 +1278,7 @@ export default function MonitoringNufrepApp() {
 
   if (!loaded) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#F4F6F9] text-slate-600 text-sm">
+      <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC] text-slate-600 text-sm">
         Menghubungkan ke database proyek...
       </div>
     );
@@ -1310,20 +1310,22 @@ export default function MonitoringNufrepApp() {
     currentPlanTarget !== null ? overallRealizationPercent - currentPlanTarget : null;
 
   return (
-    <div className="min-h-screen flex flex-col md:flex-row bg-[#F4F6F9]">
+    <div className="min-h-screen flex flex-col md:flex-row bg-[#F8FAFC]">
       {/* SIDEBAR */}
-      <aside className="w-full md:w-64 bg-[#27272A] text-white flex flex-col shrink-0 no-print">
-        <div className="p-5 border-b border-white/10">
+      <aside className="w-full md:w-64 bg-white text-slate-800 border-r border-slate-200 flex flex-col shrink-0 no-print">
+        <div className="p-5 border-b border-slate-200">
           <div className="flex items-center gap-3">
             <PuLogoIcon className="w-10 h-10" />
             <div>
-              <div className="font-bold text-lg leading-tight tracking-tight">Monitoring</div>
-              <div className="font-bold text-lg leading-tight text-[#C2410C]">NUFReP</div>
+              <div className="font-bold text-lg leading-tight tracking-tight text-slate-900">
+                Monitoring
+              </div>
+              <div className="font-bold text-lg leading-tight text-[#4338CA]">NUFReP</div>
             </div>
           </div>
-          <div className="mt-4 pt-3 border-t border-white/10">
-            <div className="font-semibold text-sm">{currentDisplayName}</div>
-            <div className="text-xs text-slate-300">{currentRole}</div>
+          <div className="mt-4 pt-3 border-t border-slate-100">
+            <div className="font-semibold text-sm text-slate-800">{currentDisplayName}</div>
+            <div className="text-xs text-slate-500">{currentRole}</div>
           </div>
         </div>
 
@@ -1382,7 +1384,7 @@ export default function MonitoringNufrepApp() {
 
           <div>
             <div className="px-3 mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-              Master data
+              Data utama
             </div>
             <div className="space-y-1">
               <SidebarBtn
@@ -1395,7 +1397,7 @@ export default function MonitoringNufrepApp() {
                 active={activeTab === "master"}
                 onClick={() => setActiveTab("master")}
                 icon={<Database className="w-4 h-4" />}
-                label="Database proyek"
+                label="Data proyek"
               />
             </div>
           </div>
@@ -1406,7 +1408,7 @@ export default function MonitoringNufrepApp() {
             </div>
             <button
               onClick={handleLogout}
-              className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium text-slate-200 hover:bg-white/10 transition"
+              className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium text-slate-600 hover:bg-slate-100 transition"
             >
               <LogOut className="w-4 h-4" />
               <span>Keluar</span>
@@ -1418,9 +1420,9 @@ export default function MonitoringNufrepApp() {
       {/* MAIN CONTENT */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* TOP FILTER BAR */}
-        <header className="bg-[#27272A] text-white px-4 py-3 flex flex-wrap items-center gap-2.5 border-b border-white/10 no-print">
-          <span className="text-xs font-semibold text-slate-300 mr-1">Filter</span>
-          <select className="bg-white text-slate-800 text-xs font-medium rounded-lg px-3 py-2 max-w-[220px] truncate">
+        <header className="bg-white text-slate-800 px-4 py-3 flex flex-wrap items-center gap-2.5 border-b border-slate-200 no-print">
+          <span className="text-xs font-semibold text-slate-500 mr-1">Filter</span>
+          <select className="bg-slate-50 border border-slate-200 text-slate-800 text-xs font-medium rounded-lg px-3 py-2 max-w-[220px] truncate">
             <option>{state.projectInfo.namaPaket}</option>
           </select>
 
@@ -1431,14 +1433,14 @@ export default function MonitoringNufrepApp() {
               placeholder="Cari pekerjaan / segmen"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full bg-white text-slate-800 text-xs rounded-lg pl-8 pr-3 py-2 focus:outline-none"
+              className="w-full bg-slate-50 border border-slate-200 text-slate-800 text-xs rounded-lg pl-8 pr-3 py-2 focus:outline-none focus:border-[#4338CA]"
             />
           </div>
 
           <select
             value={selectedSegment}
             onChange={(e) => setSelectedSegment(e.target.value)}
-            className="bg-white text-slate-800 text-xs rounded-lg px-3 py-2"
+            className="bg-slate-50 border border-slate-200 text-slate-800 text-xs rounded-lg px-3 py-2"
           >
             <option value="ALL">Semua segmen</option>
             {SEGMENTS.map((s) => (
@@ -1451,7 +1453,7 @@ export default function MonitoringNufrepApp() {
           <select
             value={selectedStatus}
             onChange={(e) => setSelectedStatus(e.target.value)}
-            className="bg-white text-slate-800 text-xs rounded-lg px-3 py-2"
+            className="bg-slate-50 border border-slate-200 text-slate-800 text-xs rounded-lg px-3 py-2"
           >
             <option value="ALL">Semua status</option>
             <option value="Belum mulai">Belum mulai</option>
@@ -1463,7 +1465,7 @@ export default function MonitoringNufrepApp() {
           <select
             value={selectedYear}
             onChange={(e) => setSelectedYear(e.target.value)}
-            className="bg-white text-slate-800 text-xs rounded-lg px-3 py-2"
+            className="bg-slate-50 border border-slate-200 text-slate-800 text-xs rounded-lg px-3 py-2"
           >
             <option value="2026-2027">2026–2027</option>
             <option value="2026">2026</option>
@@ -1475,7 +1477,7 @@ export default function MonitoringNufrepApp() {
               setSelectedSegment("ALL");
               setSelectedStatus("ALL");
             }}
-            className="bg-[#C2410C] hover:bg-amber-400 text-[#27272A] font-bold text-xs px-4 py-2 rounded-lg transition"
+            className="bg-[#4338CA] hover:bg-indigo-800 text-white font-bold text-xs px-4 py-2 rounded-lg transition"
           >
             Reset
           </button>
@@ -1485,7 +1487,7 @@ export default function MonitoringNufrepApp() {
         <div className="px-6 pt-4 pb-2 flex flex-wrap items-center justify-between gap-2">
           <div>
             <div className="text-xs text-slate-500">
-              <span className="underline text-[#27272A]">Monitoring NUFReP</span> /{" "}
+              <span className="underline text-[#4338CA]">Monitoring NUFReP</span> /{" "}
               <span className="capitalize font-medium text-slate-700">{activeTab}</span>
             </div>
             <div
@@ -1516,7 +1518,7 @@ export default function MonitoringNufrepApp() {
           {activeTab === "dashboard" && (
             <>
               {/* Greeting Banner */}
-              <div className="bg-white rounded-xl p-5 shadow-sm border-l-4 border-[#C2410C]">
+              <div className="bg-white rounded-xl p-5 shadow-sm border border-slate-200/80 border-l-4 border-l-[#4338CA]">
                 <h1 className="text-lg font-bold text-slate-800">
                   {greetingText}, {currentDisplayName} 👋
                 </h1>
@@ -1528,7 +1530,7 @@ export default function MonitoringNufrepApp() {
                   {totalHpsAmount === 0 && (
                     <button
                       onClick={() => setActiveTab("master")}
-                      className="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-1.5 rounded-lg border border-slate-200 font-medium"
+                      className="text-xs bg-indigo-50/70 hover:bg-indigo-100/70 text-slate-700 px-3 py-1.5 rounded-lg border border-indigo-200/70 font-medium"
                     >
                       📋 Volume HPS belum diisi, kontraktor belum bisa melapor →
                     </button>
@@ -1536,7 +1538,7 @@ export default function MonitoringNufrepApp() {
                   {(filledContractFieldsCount < 11 || state.planCurve.length === 0) && (
                     <button
                       onClick={() => setActiveTab("master")}
-                      className="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-1.5 rounded-lg border border-slate-200 font-medium"
+                      className="text-xs bg-indigo-50/70 hover:bg-indigo-100/70 text-slate-700 px-3 py-1.5 rounded-lg border border-indigo-200/70 font-medium"
                     >
                       📁 Info proyek / jadwal rencana belum lengkap →
                     </button>
@@ -1549,11 +1551,11 @@ export default function MonitoringNufrepApp() {
               </h2>
 
               {/* Contract Card */}
-              <div className="bg-white rounded-xl p-5 shadow-sm border border-slate-100">
+              <div className="bg-white rounded-xl p-5 shadow-sm border border-slate-200/80">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2.5">
                     <h3 className="font-bold text-slate-800">{state.projectInfo.namaPaket}</h3>
-                    <span className="text-[11px] bg-slate-100 text-slate-600 px-2.5 py-0.5 rounded-full font-medium">
+                    <span className="text-[11px] bg-indigo-50 text-[#4338CA] px-2.5 py-0.5 rounded-full font-semibold">
                       {filledContractFieldsCount}/11 data terisi
                     </span>
                   </div>
@@ -1597,7 +1599,7 @@ export default function MonitoringNufrepApp() {
                 <div className="mt-4 pt-3 border-t border-slate-100">
                   <button
                     onClick={() => setShowMoreContract(!showMoreContract)}
-                    className="text-xs font-semibold text-[#27272A] flex items-center gap-1 hover:underline"
+                    className="text-xs font-semibold text-[#4338CA] flex items-center gap-1 hover:underline"
                   >
                     {showMoreContract ? (
                       <ChevronDown className="w-3.5 h-3.5" />
@@ -1659,11 +1661,11 @@ export default function MonitoringNufrepApp() {
               </div>
 
               {/* Deviation Card */}
-              <div className="bg-white rounded-xl p-5 shadow-sm border border-slate-100">
+              <div className="bg-white rounded-xl p-5 shadow-sm border border-slate-200/80">
                 <h3 className="font-bold text-slate-800 text-sm">Deviasi progres</h3>
                 {deviationPercent === null ? (
                   <p className="text-xs text-slate-500 mt-2">
-                    Deviasi (realisasi – rencana) belum bisa dihitung karena jadwal rencana belum diisi di menu Master data.
+                    Deviasi (realisasi – rencana) belum bisa dihitung karena jadwal rencana belum diisi di menu Data proyek.
                   </p>
                 ) : (
                   <div className="mt-2 flex items-center gap-4">
@@ -1685,7 +1687,7 @@ export default function MonitoringNufrepApp() {
 
               {/* Progress & Value 2-Column Grid */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                <div className="bg-white rounded-xl p-5 shadow-sm border border-slate-100">
+                <div className="bg-white rounded-xl p-5 shadow-sm border border-slate-200/80">
                   <div className="flex justify-between items-center mb-3">
                     <h3 className="font-bold text-slate-800 text-sm">Progres pekerjaan</h3>
                     <span className="text-xs text-slate-400">
@@ -1694,7 +1696,7 @@ export default function MonitoringNufrepApp() {
                   </div>
                   <div className="grid grid-cols-3 gap-3">
                     <div className="bg-slate-50 rounded-lg p-3 flex items-center gap-3">
-                      <div className="w-12 h-12 rounded-full border-4 border-slate-200 flex items-center justify-center text-xs font-bold text-slate-700">
+                      <div className="w-12 h-12 rounded-full border-4 border-indigo-200 flex items-center justify-center text-xs font-bold text-[#4338CA]">
                         {overallRealizationPercent.toFixed(1).replace(".", ",")}%
                       </div>
                       <div className="text-xs text-slate-500">Progres fisik</div>
@@ -1707,8 +1709,8 @@ export default function MonitoringNufrepApp() {
                         {currentPlanTarget !== null ? formatPercent(currentPlanTarget, 1) : "—"}
                       </div>
                     </div>
-                    <div className="bg-amber-50/70 rounded-lg p-3">
-                      <div className="text-[11px] text-amber-800">Minggu disetujui</div>
+                    <div className="bg-indigo-50/70 rounded-lg p-3">
+                      <div className="text-[11px] text-[#4338CA]">Minggu disetujui</div>
                       <div className="text-lg font-bold text-slate-800 mt-1">
                         M{latestApprovedWeek}
                       </div>
@@ -1722,7 +1724,7 @@ export default function MonitoringNufrepApp() {
                   </p>
                 </div>
 
-                <div className="bg-white rounded-xl p-5 shadow-sm border border-slate-100">
+                <div className="bg-white rounded-xl p-5 shadow-sm border border-slate-200/80">
                   <div className="flex justify-between items-center mb-3">
                     <h3 className="font-bold text-slate-800 text-sm">Nilai pekerjaan</h3>
                     <span className="text-xs text-slate-400 font-semibold">HPS</span>
@@ -1742,8 +1744,8 @@ export default function MonitoringNufrepApp() {
                           : "—"}
                       </div>
                     </div>
-                    <div className="bg-amber-50/70 rounded-lg p-3">
-                      <div className="text-[11px] text-amber-800">Dalam {SEGMENTS.length} segmen</div>
+                    <div className="bg-indigo-50/70 rounded-lg p-3">
+                      <div className="text-[11px] text-[#4338CA]">Dalam {SEGMENTS.length} segmen</div>
                       <div className="text-base font-bold text-slate-800 mt-1">
                         {state.hpsItems.length} item
                       </div>
@@ -1751,7 +1753,7 @@ export default function MonitoringNufrepApp() {
                   </div>
                   <p className="text-[11px] text-slate-500 mt-3">
                     {totalHpsAmount === 0
-                      ? "Volume dan harga satuan HPS belum diisi (menu Master data)."
+                      ? "Volume dan harga satuan HPS belum diisi (menu Data proyek)."
                       : `${filledHpsCount} dari ${state.hpsItems.length} item HPS telah terisi volume & harga.`}
                   </p>
                 </div>
@@ -1759,7 +1761,7 @@ export default function MonitoringNufrepApp() {
 
               {/* Status Segmen, Kendala, Laporan Mingguan 3-Column Grid */}
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-                <div className="bg-white rounded-xl p-5 shadow-sm border border-slate-100">
+                <div className="bg-white rounded-xl p-5 shadow-sm border border-slate-200/80">
                   <div className="flex justify-between items-center mb-3">
                     <h3 className="font-bold text-slate-800 text-sm">Status segmen</h3>
                     <button
@@ -1791,7 +1793,7 @@ export default function MonitoringNufrepApp() {
                   </div>
                 </div>
 
-                <div className="bg-white rounded-xl p-5 shadow-sm border border-slate-100 border-t-4 border-t-[#C2410C]">
+                <div className="bg-white rounded-xl p-5 shadow-sm border border-slate-200/80 border-t-4 border-t-[#4338CA]">
                   <div className="flex justify-between items-center mb-3">
                     <h3 className="font-bold text-slate-800 text-sm">Kendala</h3>
                     <button
@@ -1799,7 +1801,7 @@ export default function MonitoringNufrepApp() {
                         setActiveTab("kendala");
                         setShowIssueForm(true);
                       }}
-                      className="bg-[#C2410C] text-[#27272A] font-bold text-xs px-2.5 py-1 rounded-lg"
+                      className="bg-[#4338CA] hover:bg-indigo-800 text-white font-bold text-xs px-2.5 py-1 rounded-lg"
                     >
                       + Lapor
                     </button>
@@ -1826,7 +1828,7 @@ export default function MonitoringNufrepApp() {
                   </div>
                 </div>
 
-                <div className="bg-white rounded-xl p-5 shadow-sm border border-slate-100 flex flex-col justify-between">
+                <div className="bg-white rounded-xl p-5 shadow-sm border border-slate-200/80 flex flex-col justify-between">
                   <div>
                     <h3 className="font-bold text-slate-800 text-sm mb-3">Laporan mingguan</h3>
                     <div className="flex flex-wrap gap-1.5 text-[11px]">
@@ -1835,7 +1837,7 @@ export default function MonitoringNufrepApp() {
                           key={st}
                           className={`px-2.5 py-1 rounded font-semibold ${
                             activeReport.status === st
-                              ? "bg-[#27272A] text-white"
+                              ? "bg-[#4338CA] text-white"
                               : "bg-slate-100 text-slate-500"
                           }`}
                         >
@@ -1849,7 +1851,7 @@ export default function MonitoringNufrepApp() {
                   </div>
                   <button
                     onClick={() => setActiveTab("mingguan")}
-                    className="w-full mt-4 bg-[#27272A] hover:bg-slate-800 text-white font-semibold text-xs py-2.5 rounded-lg"
+                    className="w-full mt-4 bg-[#4338CA] hover:bg-indigo-800 text-white font-semibold text-xs py-2.5 rounded-lg"
                   >
                     Buka laporan mingguan
                   </button>
@@ -1857,7 +1859,7 @@ export default function MonitoringNufrepApp() {
               </div>
 
               {/* Kurva S Proyek */}
-              <div className="bg-white rounded-xl p-5 shadow-sm border border-slate-100">
+              <div className="bg-white rounded-xl p-5 shadow-sm border border-slate-200/80">
                 <div className="flex justify-between items-center mb-2">
                   <h3 className="font-bold text-slate-800 text-sm">Kurva S proyek</h3>
                   <button
@@ -1877,14 +1879,14 @@ export default function MonitoringNufrepApp() {
                 />
                 <p className="text-[11px] text-slate-500 mt-2">
                   {state.planCurve.length === 0
-                    ? "Garis rencana belum tampil karena jadwal rencana belum diisi di menu Master data. "
+                    ? "Garis rencana belum tampil karena jadwal rencana belum diisi di menu Data proyek. "
                     : ""}
                   Realisasi bertambah satu titik setiap laporan mingguan disetujui PPK.
                 </p>
               </div>
 
               {/* Realisasi Fisik Per Segmen Bar */}
-              <div className="bg-white rounded-xl p-5 shadow-sm border border-slate-100">
+              <div className="bg-white rounded-xl p-5 shadow-sm border border-slate-200/80">
                 <h3 className="font-bold text-slate-800 text-sm mb-4">Realisasi fisik per segmen</h3>
                 <div className="space-y-3 text-xs">
                   {segmentStats.map((seg) => (
@@ -1894,7 +1896,7 @@ export default function MonitoringNufrepApp() {
                       </div>
                       <div className="col-span-5 sm:col-span-7 bg-slate-100 h-2.5 rounded-full overflow-hidden">
                         <div
-                          className="bg-[#27272A] h-full rounded-full transition-all"
+                          className="bg-[#4338CA] h-full rounded-full transition-all"
                           style={{ width: `${Math.min(100, seg.progress)}%` }}
                         />
                       </div>
@@ -1913,7 +1915,7 @@ export default function MonitoringNufrepApp() {
 
           {/* ================= LAPORAN KENDALA ================= */}
           {activeTab === "kendala" && (
-            <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-100 space-y-4">
+            <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-200/80 space-y-4">
               <div className="flex flex-wrap justify-between items-center gap-2">
                 <div>
                   <h2 className="text-lg font-bold text-slate-800">Laporan kendala</h2>
@@ -1923,7 +1925,7 @@ export default function MonitoringNufrepApp() {
                 </div>
                 <button
                   onClick={() => setShowIssueForm(!showIssueForm)}
-                  className="bg-[#C2410C] hover:bg-amber-400 text-[#27272A] font-bold text-xs px-4 py-2 rounded-lg flex items-center gap-1.5"
+                  className="bg-[#4338CA] hover:bg-indigo-800 text-white font-bold text-xs px-4 py-2 rounded-lg flex items-center gap-1.5"
                 >
                   <Plus className="w-4 h-4" /> Tambah Laporan AGHT
                 </button>
@@ -1994,7 +1996,7 @@ export default function MonitoringNufrepApp() {
                           setNewIssue({ ...newIssue, description: "" });
                           setShowIssueForm(false);
                         }}
-                        className="bg-[#27272A] text-white font-semibold px-4 rounded-lg"
+                        className="bg-[#4338CA] text-white font-semibold px-4 rounded-lg"
                       >
                         Simpan
                       </button>
@@ -2027,7 +2029,7 @@ export default function MonitoringNufrepApp() {
                           <td className="p-3">{iss.date}</td>
                           <td className="p-3 font-semibold">{iss.segmentCode}</td>
                           <td className="p-3">
-                            <span className="font-bold text-amber-700">[{iss.category}]</span>{" "}
+                            <span className="font-bold text-[#4338CA]">[{iss.category}]</span>{" "}
                             {iss.description}
                           </td>
                           <td className="p-3">{iss.followedUpBy}</td>
@@ -2063,7 +2065,7 @@ export default function MonitoringNufrepApp() {
 
           {/* ================= LAPORAN MINGGUAN ================= */}
           {activeTab === "mingguan" && (
-            <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-100 space-y-4">
+            <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-200/80 space-y-4">
               <div className="flex flex-wrap justify-between items-center gap-2">
                 <div className="flex items-center gap-3">
                   <h2 className="text-lg font-bold text-slate-800">
@@ -2098,7 +2100,7 @@ export default function MonitoringNufrepApp() {
                       key={st}
                       className={`px-3 py-1.5 rounded-lg font-semibold ${
                         activeReport.status === st
-                          ? "bg-[#27272A] text-white"
+                          ? "bg-[#4338CA] text-white"
                           : "bg-slate-100 text-slate-500"
                       }`}
                     >
@@ -2112,7 +2114,7 @@ export default function MonitoringNufrepApp() {
                     activeReport.status === "Draft" && (
                       <button
                         onClick={() => handleReportTransition("Diajukan")}
-                        className="bg-[#C2410C] text-[#27272A] font-bold px-4 py-2 rounded-lg"
+                        className="bg-[#4338CA] hover:bg-indigo-800 text-white font-bold px-4 py-2 rounded-lg"
                       >
                         Ajukan ke Konsultan Supervisi →
                       </button>
@@ -2145,7 +2147,7 @@ export default function MonitoringNufrepApp() {
                     onClick={() => setActiveTab("master")}
                     className="bg-white border border-amber-300 font-semibold px-2.5 py-1 rounded ml-1"
                   >
-                    Master data → Item pekerjaan (HPS)
+                    Data proyek → Item pekerjaan (HPS)
                   </button>
                   .
                 </div>
@@ -2317,7 +2319,7 @@ export default function MonitoringNufrepApp() {
 
           {/* ================= REALISASI FISIK ================= */}
           {activeTab === "fisik" && (
-            <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-100 space-y-4">
+            <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-200/80 space-y-4">
               <h2 className="text-lg font-bold text-slate-800">Realisasi fisik per segmen</h2>
 
               <div className="overflow-x-auto border border-slate-200 rounded-xl">
@@ -2380,7 +2382,7 @@ export default function MonitoringNufrepApp() {
 
           {/* ================= PROGNOSIS KEUANGAN ================= */}
           {activeTab === "prognosis" && (
-            <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-100 space-y-4">
+            <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-200/80 space-y-4">
               <div className="flex flex-wrap justify-between items-center gap-2">
                 <div>
                   <h2 className="text-lg font-bold text-slate-800">Prognosis keuangan</h2>
@@ -2563,7 +2565,7 @@ export default function MonitoringNufrepApp() {
                           logs: addLog(`menambahkan rencana pencairan ${created.stageName}`, prev),
                         }));
                       }}
-                      className="bg-[#27272A] text-white font-semibold rounded-lg px-4 py-2"
+                      className="bg-[#4338CA] hover:bg-indigo-800 text-white font-semibold rounded-lg px-4 py-2"
                     >
                       + Tambah Tahap
                     </button>
@@ -2577,7 +2579,7 @@ export default function MonitoringNufrepApp() {
 
           {/* ================= REKAPITULASI & RIWAYAT ================= */}
           {activeTab === "rekap" && (
-            <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-100 space-y-6">
+            <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-200/80 space-y-6">
               <div className="flex flex-wrap justify-between items-center gap-2">
                 <div>
                   <h2 className="text-lg font-bold text-slate-800">Rekapitulasi & riwayat</h2>
@@ -2660,7 +2662,7 @@ export default function MonitoringNufrepApp() {
 
           {/* ================= MANAJEMEN PENGGUNA ================= */}
           {activeTab === "pengguna" && (
-            <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-100 space-y-4">
+            <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-200/80 space-y-4">
               <div>
                 <h2 className="text-lg font-bold text-slate-800">Manajemen pengguna</h2>
                 <p className="text-xs text-slate-500 mt-1">
@@ -2706,7 +2708,7 @@ export default function MonitoringNufrepApp() {
                                     ),
                                   }));
                                 }}
-                                className="w-full min-w-[200px] bg-slate-50 border border-slate-200 focus:bg-white focus:border-[#27272A] rounded-lg px-2.5 py-1.5 font-semibold text-slate-800"
+                                className="w-full min-w-[200px] bg-slate-50 border border-slate-200 focus:bg-white focus:border-[#4338CA] rounded-lg px-2.5 py-1.5 font-semibold text-slate-800"
                               />
                             ) : (
                               <span className="font-semibold text-slate-800">{u.name}</span>
@@ -2793,9 +2795,9 @@ export default function MonitoringNufrepApp() {
           {activeTab === "master" && (
             <div className="space-y-6">
               {/* 1. Info Proyek */}
-              <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-100 space-y-4">
+              <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-200/80 space-y-4">
                 <div>
-                  <h2 className="text-lg font-bold text-slate-800">Master data</h2>
+                  <h2 className="text-lg font-bold text-slate-800">Data proyek</h2>
                   <p className="text-xs text-slate-500">
                     Data induk proyek, jadwal rencana (Kurva S), dan HPS. Perubahan tersimpan otomatis ke database.
                   </p>
@@ -2990,7 +2992,7 @@ export default function MonitoringNufrepApp() {
               </div>
 
               {/* 2. Jadwal Rencana (Kurva S) */}
-              <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-100 space-y-3">
+              <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-200/80 space-y-3">
                 <div className="flex flex-wrap justify-between items-center gap-2">
                   <div>
                     <h3 className="font-bold text-sm text-slate-800">Jadwal rencana (Kurva S)</h3>
@@ -3038,14 +3040,14 @@ export default function MonitoringNufrepApp() {
                     }));
                     alert("Jadwal rencana (Kurva S) tersimpan!");
                   }}
-                  className="bg-[#27272A] text-white text-xs font-semibold px-4 py-2 rounded-lg"
+                  className="bg-[#4338CA] hover:bg-indigo-800 text-white text-xs font-semibold px-4 py-2 rounded-lg"
                 >
                   Simpan jadwal rencana
                 </button>
               </div>
 
               {/* 3. Item Pekerjaan (HPS) */}
-              <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-100 space-y-4">
+              <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-200/80 space-y-4">
                 <div className="flex flex-wrap justify-between items-center gap-2">
                   <div>
                     <h3 className="font-bold text-sm text-slate-800">
@@ -3074,7 +3076,7 @@ export default function MonitoringNufrepApp() {
                     </label>
                     <button
                       onClick={() => setEditingHps(!editingHps)}
-                      className="bg-[#27272A] text-white px-3.5 py-1.5 rounded-lg font-semibold flex items-center gap-1"
+                      className="bg-[#4338CA] hover:bg-indigo-800 text-white px-3.5 py-1.5 rounded-lg font-semibold flex items-center gap-1"
                     >
                       {editingHps ? (
                         <>
@@ -3199,8 +3201,8 @@ function SidebarBtn({
       onClick={onClick}
       className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium transition ${
         active
-          ? "bg-[#C2410C] text-[#27272A] font-bold shadow-sm"
-          : "text-slate-200 hover:bg-white/10"
+          ? "bg-[#4338CA] text-white font-bold shadow-sm"
+          : "text-slate-600 hover:bg-slate-100"
       }`}
     >
       {icon}
