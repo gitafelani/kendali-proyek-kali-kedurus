@@ -2428,151 +2428,349 @@ export default function MonitoringNufrepApp() {
             </div>
           )}
 
-          {/* ================= PROGNOSIS KEUANGAN ================= */}
-          {activeTab === "prognosis" && (
-            <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-200/80 space-y-4">
-              <div className="flex flex-wrap justify-between items-center gap-2">
-                <div>
-                  <h2 className="text-lg font-bold text-slate-800">Prognosis keuangan</h2>
-                  <p className="text-xs text-slate-500 mt-1">
-                    Rencana pencairan kontrak per tahap (termin). PPK mengisi tanggal dan persen kumulatif tiap tahap; tahap terakhir otomatis 100%.
-                  </p>
-                </div>
-                {(currentRole === "PPK" || currentRole === "Admin Sistem") && state.termins.length > 0 && (
-                  <button
-                    onClick={() => {
-                      if (!confirm("Hapus semua daftar rencana pencairan?")) return;
-                      saveState((prev) => ({
-                        ...prev,
-                        termins: [],
-                        logs: addLog("mengosongkan semua rencana pencairan termin", prev),
-                      }));
-                    }}
-                    className="text-xs text-rose-600 border border-rose-200 hover:bg-rose-50 font-semibold px-3 py-1.5 rounded-lg"
-                  >
-                    Kosongkan Semua
-                  </button>
-                )}
-              </div>
+          {/* ================= PROYEKSI ANGGARAN ================= */}
+          {activeTab === "prognosis" && (() => {
+            const canEditBudget =
+              currentRole === "PPK" || currentRole === "Admin Sistem";
 
-              <div className="border border-slate-200 rounded-xl p-5 space-y-4">
-                <div className="font-bold text-sm text-slate-800">
-                  {state.projectInfo.namaPaket} ·{" "}
-                  {formatMiliar(state.projectInfo.nilaiKontrak || totalHpsAmount)}
+            const contractBudget =
+              state.projectInfo.nilaiKontrak > 0
+                ? state.projectInfo.nilaiKontrak
+                : totalHpsAmount;
+            const realizedBudget = (overallRealizationPercent / 100) * contractBudget;
+            const remainingBudget = Math.max(0, contractBudget - realizedBudget);
+
+            const parseMoneyInput = (raw: string | number) => {
+              const cleaned = String(raw ?? "").replace(/[^\d]/g, "");
+              return Number(cleaned) || 0;
+            };
+
+            let runningRp = 0;
+            const enrichedTermins = state.termins.map((t) => {
+              const amountRp = Math.max(0, Number(t.cumulativePercent) || 0);
+              runningRp += amountRp;
+              const sharePct = contractBudget > 0 ? (amountRp / contractBudget) * 100 : 0;
+              const cumPct = contractBudget > 0 ? (runningRp / contractBudget) * 100 : 0;
+              return {
+                ...t,
+                amountRp,
+                runningRp,
+                sharePct,
+                cumPct,
+              };
+            });
+
+            const totalPlannedRp = runningRp;
+            const totalPlannedPct =
+              contractBudget > 0 ? (totalPlannedRp / contractBudget) * 100 : 0;
+            const diffVsContractRp = totalPlannedRp - contractBudget;
+
+            return (
+              <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-200/80 space-y-5">
+                <div className="flex flex-wrap justify-between items-start gap-3">
+                  <div>
+                    <h2 className="text-lg font-bold text-slate-800">Proyeksi anggaran</h2>
+                    <p className="text-xs text-slate-500 mt-1">
+                      Input langsung <strong>jumlah uang (Rp)</strong> per tahap pencairan; persentase (%) dihitung otomatis oleh sistem. Pengisian &amp; perubahan hanya untuk <strong>PPK</strong> dan <strong>Admin Sistem</strong>.
+                    </p>
+                  </div>
+                  {canEditBudget && state.termins.length > 0 && (
+                    <button
+                      onClick={() => {
+                        if (!confirm("Hapus semua daftar rencana pencairan?")) return;
+                        saveState((prev) => ({
+                          ...prev,
+                          termins: [],
+                          logs: addLog("mengosongkan semua rencana pencairan termin", prev),
+                        }));
+                      }}
+                      className="text-xs text-rose-600 border border-rose-200 hover:bg-rose-50 font-semibold px-3 py-1.5 rounded-lg"
+                    >
+                      Kosongkan Semua
+                    </button>
+                  )}
                 </div>
 
-                {state.termins.length === 0 ? (
-                  <p className="text-xs text-slate-500">Belum ada rencana pencairan.</p>
+                {/* Ringkasan Anggaran */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                  <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3.5">
+                    <div className="text-slate-500">Pagu / Nilai Kontrak</div>
+                    <div className="text-base font-bold text-slate-900 mt-1">
+                      {contractBudget > 0 ? formatRupiah(contractBudget) : "Belum diisi"}
+                    </div>
+                    <div className="text-[11px] text-slate-400 mt-0.5">
+                      {state.projectInfo.nilaiKontrak > 0
+                        ? "Sumber: Nilai kontrak"
+                        : totalHpsAmount > 0
+                        ? "Sumber: Total HPS"
+                        : "Isi di menu Data proyek"}
+                    </div>
+                  </div>
+
+                  <div className="bg-indigo-50/70 border border-indigo-200/70 rounded-xl p-3.5">
+                    <div className="text-[#4338CA] font-medium">Total Rencana Cair (Rp)</div>
+                    <div className="text-base font-bold text-slate-900 mt-1">
+                      {formatRupiah(totalPlannedRp)}
+                    </div>
+                    <div className="text-[11px] text-slate-600 mt-0.5">
+                      Setara <strong>{formatPercent(totalPlannedPct, 1)}</strong> anggaran
+                    </div>
+                  </div>
+
+                  <div className="bg-emerald-50/70 border border-emerald-200/70 rounded-xl p-3.5">
+                    <div className="text-emerald-700 font-medium">Nilai Fisik Terealisasi</div>
+                    <div className="text-base font-bold text-slate-900 mt-1">
+                      {formatRupiah(realizedBudget)}
+                    </div>
+                    <div className="text-[11px] text-slate-600 mt-0.5">
+                      Progres {formatPercent(overallRealizationPercent)}
+                    </div>
+                  </div>
+
+                  <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3.5">
+                    <div className="text-slate-500">Sisa Anggaran Fisik</div>
+                    <div className="text-base font-bold text-slate-900 mt-1">
+                      {formatRupiah(remainingBudget)}
+                    </div>
+                    <div className="text-[11px] text-slate-400 mt-0.5">
+                      {contractBudget > 0
+                        ? `Selisih rencana: ${
+                            diffVsContractRp >= 0 ? "+" : "-"
+                          }${formatRupiah(Math.abs(diffVsContractRp))}`
+                        : "Menunggu nilai kontrak"}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Form Input Langsung Nominal Rupiah */}
+                {canEditBudget ? (
+                  <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2">
+                    <div className="text-xs font-bold text-slate-700">
+                      Tambah Tahap Pencairan (Input Rupiah)
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 text-xs items-end">
+                      <div className="sm:col-span-4">
+                        <label className="block text-[11px] text-slate-500 mb-1">Nama Tahap</label>
+                        <input
+                          type="text"
+                          placeholder="Mis. Termin 1"
+                          value={newTermin.stageName}
+                          onChange={(e) => setNewTermin({ ...newTermin, stageName: e.target.value })}
+                          className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2"
+                        />
+                      </div>
+                      <div className="sm:col-span-3">
+                        <label className="block text-[11px] text-slate-500 mb-1">Tanggal Rencana</label>
+                        <input
+                          type="date"
+                          value={newTermin.targetDate}
+                          onChange={(e) => setNewTermin({ ...newTermin, targetDate: e.target.value })}
+                          className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2"
+                        />
+                      </div>
+                      <div className="sm:col-span-3">
+                        <label className="block text-[11px] text-slate-500 mb-1">
+                          Jumlah Uang Tahap Ini (Rp)
+                        </label>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          placeholder="Contoh: 1500000000"
+                          value={
+                            newTermin.cumulativePercent
+                              ? newTermin.cumulativePercent.toLocaleString("id-ID")
+                              : ""
+                          }
+                          onChange={(e) =>
+                            setNewTermin({
+                              ...newTermin,
+                              cumulativePercent: parseMoneyInput(e.target.value),
+                            })
+                          }
+                          className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-right font-semibold"
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <button
+                          onClick={() => {
+                            const rupiahVal = Number(newTermin.cumulativePercent) || 0;
+                            if (rupiahVal <= 0) {
+                              alert("Masukkan jumlah uang (Rp) lebih dari 0.");
+                              return;
+                            }
+                            const created: TerminPlan = {
+                              id: `tr-${Date.now()}`,
+                              stageName:
+                                newTermin.stageName.trim() || `Termin ${state.termins.length + 1}`,
+                              targetDate: newTermin.targetDate,
+                              cumulativePercent: rupiahVal,
+                            };
+                            const nextNum = state.termins.length + 1;
+                            saveState((prev) => ({
+                              ...prev,
+                              termins: [...prev.termins, created],
+                              logs: addLog(
+                                `menambahkan rencana pencairan ${created.stageName} (${formatRupiah(
+                                  rupiahVal
+                                )})`,
+                                prev
+                              ),
+                            }));
+                            setNewTermin({
+                              stageName: `Termin ${nextNum}`,
+                              targetDate: newTermin.targetDate,
+                              cumulativePercent: 0,
+                            });
+                          }}
+                          className="w-full bg-[#4338CA] hover:bg-indigo-800 text-white font-semibold rounded-lg px-3 py-2"
+                        >
+                          + Tambah
+                        </button>
+                      </div>
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      Porsi otomatis:{" "}
+                      <strong>
+                        {contractBudget > 0
+                          ? formatPercent(
+                              ((Number(newTermin.cumulativePercent) || 0) / contractBudget) * 100
+                            )
+                          : "0,00%"}
+                      </strong>{" "}
+                      dari pagu/kontrak.
+                    </div>
+                  </div>
                 ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-xs border border-slate-200 rounded-lg">
-                      <thead className="bg-slate-50 text-slate-600">
+                  <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-xs text-slate-600">
+                    Anda masuk sebagai <strong>{currentRole}</strong> (mode lihat saja). Pengisian dan perubahan rencana pencairan hanya dilakukan oleh <strong>PPK</strong> atau <strong>Admin Sistem</strong>.
+                  </div>
+                )}
+
+                {/* Tabel Rencana Pencairan */}
+                {enrichedTermins.length === 0 ? (
+                  <div className="border border-dashed border-slate-300 rounded-xl p-6 text-center text-xs text-slate-500">
+                    {canEditBudget ? (
+                      <>
+                        Belum ada tahap pencairan. Silakan isi <strong>Nama Tahap</strong>,{" "}
+                        <strong>Tanggal</strong>, dan <strong>Jumlah Uang (Rp)</strong> di atas lalu klik{" "}
+                        <strong>+ Tambah</strong>.
+                      </>
+                    ) : (
+                      "Belum ada rencana pencairan yang diisi oleh PPK atau Admin Sistem."
+                    )}
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                    <table className="w-full text-xs">
+                      <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
                         <tr>
                           <th className="p-2.5 text-left">Tahap / Termin</th>
-                          <th className="p-2.5 text-left">Target Tanggal</th>
-                          <th className="p-2.5 text-right">Kumulatif (%)</th>
-                          <th className="p-2.5 text-right">Nilai Cair (Rp)</th>
-                          {(currentRole === "PPK" || currentRole === "Admin Sistem") && (
-                            <th className="p-2.5 text-center">Aksi</th>
-                          )}
+                          <th className="p-2.5 text-left">Tanggal</th>
+                          <th className="p-2.5 text-right">Jumlah Uang (Rp)</th>
+                          <th className="p-2.5 text-right">Akumulasi Cair (Rp)</th>
+                          <th className="p-2.5 text-right">Porsi (%)</th>
+                          <th className="p-2.5 text-right">Akumulasi (%)</th>
+                          {canEditBudget && <th className="p-2.5 text-center">Aksi</th>}
                         </tr>
                       </thead>
                       <tbody>
-                        {state.termins.map((t) => {
-                          const canEditTermin = currentRole === "PPK" || currentRole === "Admin Sistem";
-                          return (
-                            <tr key={t.id} className="border-t border-slate-100">
-                              <td className="p-2">
-                                {canEditTermin ? (
-                                  <input
-                                    type="text"
-                                    value={t.stageName}
-                                    onChange={(e) =>
-                                      saveState((prev) => ({
-                                        ...prev,
-                                        termins: prev.termins.map((x) =>
-                                          x.id === t.id ? { ...x, stageName: e.target.value } : x
-                                        ),
-                                      }))
-                                    }
-                                    className="w-full border border-slate-300 rounded px-2 py-1 font-medium"
-                                  />
-                                ) : (
-                                  <span className="font-medium">{t.stageName}</span>
-                                )}
-                              </td>
-                              <td className="p-2">
-                                {canEditTermin ? (
-                                  <input
-                                    type="date"
-                                    value={t.targetDate || ""}
-                                    onChange={(e) =>
-                                      saveState((prev) => ({
-                                        ...prev,
-                                        termins: prev.termins.map((x) =>
-                                          x.id === t.id ? { ...x, targetDate: e.target.value } : x
-                                        ),
-                                      }))
-                                    }
-                                    className="border border-slate-300 rounded px-2 py-1"
-                                  />
-                                ) : (
-                                  t.targetDate || "-"
-                                )}
-                              </td>
-                              <td className="p-2 text-right">
-                                {canEditTermin ? (
-                                  <input
-                                    type="number"
-                                    min="0"
-                                    max="100"
-                                    value={t.cumulativePercent}
-                                    onChange={(e) =>
-                                      saveState((prev) => ({
-                                        ...prev,
-                                        termins: prev.termins.map((x) =>
-                                          x.id === t.id
-                                            ? { ...x, cumulativePercent: Number(e.target.value) || 0 }
-                                            : x
-                                        ),
-                                      }))
-                                    }
-                                    className="w-20 border border-slate-300 rounded px-2 py-1 text-right font-bold"
-                                  />
-                                ) : (
-                                  <span className="font-bold">{t.cumulativePercent}%</span>
-                                )}
-                              </td>
-                              <td className="p-2.5 text-right">
-                                {formatRupiah(
-                                  ((state.projectInfo.nilaiKontrak || totalHpsAmount) *
-                                    t.cumulativePercent) /
-                                    100
-                                )}
-                              </td>
-                              {canEditTermin && (
-                                <td className="p-2 text-center">
-                                  <button
-                                    onClick={() =>
-                                      saveState((prev) => ({
-                                        ...prev,
-                                        termins: prev.termins.filter((x) => x.id !== t.id),
-                                        logs: addLog(`menghapus tahap pencairan ${t.stageName}`, prev),
-                                      }))
-                                    }
-                                    className="text-rose-600 hover:bg-rose-50 border border-rose-200 px-2.5 py-1 rounded font-medium"
-                                  >
-                                    Hapus
-                                  </button>
-                                </td>
+                        {enrichedTermins.map((t) => (
+                          <tr key={t.id} className="border-t border-slate-100 hover:bg-slate-50/70">
+                            <td className="p-2">
+                              {canEditBudget ? (
+                                <input
+                                  type="text"
+                                  value={t.stageName}
+                                  onChange={(e) =>
+                                    saveState((prev) => ({
+                                      ...prev,
+                                      termins: prev.termins.map((x) =>
+                                        x.id === t.id ? { ...x, stageName: e.target.value } : x
+                                      ),
+                                    }))
+                                  }
+                                  className="w-full min-w-[140px] border border-slate-200 focus:border-[#4338CA] rounded px-2 py-1 font-medium"
+                                />
+                              ) : (
+                                <span className="font-medium">{t.stageName}</span>
                               )}
-                            </tr>
-                          );
-                        })}
+                            </td>
+                            <td className="p-2">
+                              {canEditBudget ? (
+                                <input
+                                  type="date"
+                                  value={t.targetDate || ""}
+                                  onChange={(e) =>
+                                    saveState((prev) => ({
+                                      ...prev,
+                                      termins: prev.termins.map((x) =>
+                                        x.id === t.id ? { ...x, targetDate: e.target.value } : x
+                                      ),
+                                    }))
+                                  }
+                                  className="border border-slate-200 focus:border-[#4338CA] rounded px-2 py-1"
+                                />
+                              ) : (
+                                t.targetDate || "-"
+                              )}
+                            </td>
+                            <td className="p-2 text-right">
+                              {canEditBudget ? (
+                                <input
+                                  type="text"
+                                  inputMode="numeric"
+                                  value={t.amountRp.toLocaleString("id-ID")}
+                                  onChange={(e) => {
+                                    const nextRp = parseMoneyInput(e.target.value);
+                                    saveState((prev) => ({
+                                      ...prev,
+                                      termins: prev.termins.map((x) =>
+                                        x.id === t.id ? { ...x, cumulativePercent: nextRp } : x
+                                      ),
+                                    }));
+                                  }}
+                                  className="w-36 border border-slate-200 focus:border-[#4338CA] rounded px-2 py-1 text-right font-bold text-slate-900"
+                                />
+                              ) : (
+                                <span className="font-bold text-slate-900">
+                                  {formatRupiah(t.amountRp)}
+                                </span>
+                              )}
+                            </td>
+                            <td className="p-2.5 text-right font-semibold text-slate-800">
+                              {formatRupiah(t.runningRp)}
+                            </td>
+                            <td className="p-2.5 text-right text-slate-600">
+                              {formatPercent(t.sharePct)}
+                            </td>
+                            <td className="p-2.5 text-right font-bold text-[#4338CA]">
+                              {formatPercent(t.cumPct)}
+                            </td>
+                            {canEditBudget && (
+                              <td className="p-2 text-center">
+                                <button
+                                  onClick={() =>
+                                    saveState((prev) => ({
+                                      ...prev,
+                                      termins: prev.termins.filter((x) => x.id !== t.id),
+                                      logs: addLog(`menghapus tahap pencairan ${t.stageName}`, prev),
+                                    }))
+                                  }
+                                  className="text-rose-600 hover:bg-rose-50 border border-rose-200 px-2.5 py-1 rounded font-medium"
+                                >
+                                  Hapus
+                                </button>
+                              </td>
+                            )}
+                          </tr>
+                        ))}
                       </tbody>
                     </table>
                   </div>
                 )}
+              </div>
+            );
+          })()}
 
                 {currentRole === "PPK" || currentRole === "Admin Sistem" ? (
                   <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 pt-2 text-xs">
