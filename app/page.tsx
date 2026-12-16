@@ -629,30 +629,414 @@ export default function MonitoringNufrepApp() {
     reader.readAsBinaryString(file);
   };
 
+  // ---------------- EKSPOR EXCEL LENGKAP & RAPI (5 SHEET) ----------------
   const handleExportAllData = () => {
     const wb = XLSX.utils.book_new();
-    const hpsRows = state.hpsItems.map((it) => ({
-      Kode: it.code,
-      Segmen: it.segmentCode,
-      Uraian: it.description,
-      Satuan: it.unit,
-      Volume: it.volume,
-      "Harga Satuan (Rp)": it.unitPrice,
-      "Jumlah (Rp)": it.volume * it.unitPrice,
-      "Kode analisa": it.ahsp || "",
-    }));
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(hpsRows), "HPS");
+    const now = new Date();
+    const dateStamp = now.toISOString().split("T")[0];
+    const exportTimeLabel = new Intl.DateTimeFormat("id-ID", {
+      day: "2-digit",
+      month: "long",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(now);
 
-    const segRows = segmentStats.map((s) => ({
-      Kode: s.code,
-      Segmen: s.name,
-      Nilai_Rp: s.totalRp,
-      Bobot_Persen: s.weight.toFixed(2),
-      Realisasi_Persen: s.progress.toFixed(2),
-      Status: s.statusLabel,
+    const budgetBase =
+      state.projectInfo.nilaiKontrak > 0 ? state.projectInfo.nilaiKontrak : totalHpsAmount;
+    const realizedRpTotal = (overallRealizationPercent / 100) * totalHpsAmount;
+    const planAtLatestWeek =
+      latestApprovedWeek > 0 && state.planCurve[latestApprovedWeek - 1] !== undefined
+        ? state.planCurve[latestApprovedWeek - 1]
+        : null;
+
+    // 1. SHEET RINGKASAN PROYEK
+    const summaryAoa: (string | number | null)[][] = [
+      ["KEMENTERIAN PEKERJAAN UMUM - DIREKTORAT JENDERAL SUMBER DAYA AIR"],
+      ["BALAI BESAR WILAYAH SUNGAI BRANTAS · SISTEM MONITORING NUFReP"],
+      [`Dicetak pada: ${exportTimeLabel} WIB oleh ${currentRole} (${currentDisplayName})`],
+      [],
+      ["A. IDENTITAS PAKET PEKERJAAN", null],
+      ["Nama Paket", state.projectInfo.namaPaket],
+      ["Nomor Kontrak", state.projectInfo.nomorKontrak || "-"],
+      ["Tanggal Kontrak", state.projectInfo.tanggalKontrak || "-"],
+      ["Nilai Kontrak (Rp)", state.projectInfo.nilaiKontrak || 0],
+      ["Total Nilai HPS (Rp)", totalHpsAmount],
+      ["Kontraktor Pelaksana", state.projectInfo.kontraktorPelaksana || "-"],
+      ["Konsultan Supervisi", state.projectInfo.konsultanSupervisi || "-"],
+      ["Pejabat Pembuat Komitmen (PPK)", state.projectInfo.ppk || "-"],
+      ["Satuan Kerja (Satker)", state.projectInfo.satker || "-"],
+      ["Sumber Dana / Tahun Anggaran", state.projectInfo.sumberDana || "-"],
+      ["Lokasi Pekerjaan", state.projectInfo.lokasi || "-"],
+      ["Tanggal SPMK (Mulai)", state.projectInfo.tanggalSpmk || "-"],
+      [
+        "Masa Pelaksanaan",
+        state.projectInfo.masaPelaksanaan > 0
+          ? `${state.projectInfo.masaPelaksanaan} hari kalender`
+          : "-",
+      ],
+      [],
+      ["B. REKAPITULASI CAPAIAN PROGRES", null],
+      ["Minggu Laporan Disetujui Terakhir", latestApprovedWeek > 0 ? `Minggu ke-${latestApprovedWeek}` : "Belum ada"],
+      ["Realisasi Fisik Kumulatif (%)", Number(overallRealizationPercent.toFixed(2))],
+      [
+        "Rencana Kumulatif Minggu Berjalan (%)",
+        planAtLatestWeek !== null ? Number(planAtLatestWeek.toFixed(2)) : "Belum diisi",
+      ],
+      [
+        "Deviasi Progres (%)",
+        planAtLatestWeek !== null
+          ? Number((overallRealizationPercent - planAtLatestWeek).toFixed(2))
+          : "Belum dapat dihitung",
+      ],
+      ["Nilai Pekerjaan Terealisasi (Rp)", Math.round(realizedRpTotal)],
+      ["Sisa Nilai Pekerjaan HPS (Rp)", Math.max(0, Math.round(totalHpsAmount - realizedRpTotal))],
+      ["Total Kendala Aktif (Belum Selesai)", state.issues.filter((i) => i.status !== "Selesai").length],
+    ];
+
+    const wsSummary = XLSX.utils.aoa_to_sheet(summaryAoa);
+    wsSummary["!cols"] = [{ wch: 36 }, { wch: 58 }];
+    wsSummary["!merges"] = [
+      { s: { r: 0, c: 0 }, e: { r: 0, c: 1 } },
+      { s: { r: 1, c: 0 }, e: { r: 1, c: 1 } },
+      { s: { r: 2, c: 0 }, e: { r: 2, c: 1 } },
+    ];
+    if (wsSummary["B9"]) wsSummary["B9"].z = "#,##0";
+    if (wsSummary["B10"]) wsSummary["B10"].z = "#,##0";
+    if (wsSummary["B25"]) wsSummary["B25"].z = "#,##0";
+    if (wsSummary["B26"]) wsSummary["B26"].z = "#,##0";
+    XLSX.utils.book_append_sheet(wb, wsSummary, "Ringkasan_Proyek");
+
+    // 2. SHEET REKAP SEGMEN
+    const segAoa: (string | number | null)[][] = [
+      ["REKAPITULASI REALISASI FISIK PER SEGMEN"],
+      [state.projectInfo.namaPaket],
+      [],
+      [
+        "Kode",
+        "Nama Segmen Pekerjaan",
+        "Jumlah Item",
+        "Nilai HPS Segmen (Rp)",
+        "Bobot (%)",
+        "Realisasi Fisik (%)",
+        "Kontribusi Proyek (%)",
+        "Kendala Aktif",
+        "Status",
+      ],
+    ];
+
+    segmentStats.forEach((s) => {
+      segAoa.push([
+        s.code,
+        s.name,
+        s.itemCount,
+        Math.round(s.totalRp),
+        Number(s.weight.toFixed(2)),
+        Number(s.progress.toFixed(2)),
+        Number(s.contribution.toFixed(2)),
+        s.openIssues,
+        s.statusLabel,
+      ]);
+    });
+
+    const segStartRow = 5;
+    const segEndRow = segStartRow + segmentStats.length - 1;
+    const segTotalRow = segEndRow + 1;
+    segAoa.push([
+      "TOTAL",
+      "SELURUH SEGMEN PEKERJAAN",
+      null,
+      null,
+      null,
+      Number(overallRealizationPercent.toFixed(2)),
+      null,
+      null,
+      "-",
+    ]);
+
+    const wsSeg = XLSX.utils.aoa_to_sheet(segAoa);
+    wsSeg["!cols"] = [
+      { wch: 10 },
+      { wch: 44 },
+      { wch: 13 },
+      { wch: 22 },
+      { wch: 12 },
+      { wch: 18 },
+      { wch: 20 },
+      { wch: 14 },
+      { wch: 18 },
+    ];
+    wsSeg["!merges"] = [
+      { s: { r: 0, c: 0 }, e: { r: 0, c: 8 } },
+      { s: { r: 1, c: 0 }, e: { r: 1, c: 8 } },
+    ];
+
+    for (let r = segStartRow; r <= segEndRow; r++) {
+      if (wsSeg[`D${r}`]) wsSeg[`D${r}`].z = "#,##0";
+      if (wsSeg[`E${r}`]) wsSeg[`E${r}`].z = "0.00";
+      if (wsSeg[`F${r}`]) wsSeg[`F${r}`].z = "0.00";
+      if (wsSeg[`G${r}`]) wsSeg[`G${r}`].z = "0.00";
+    }
+    wsSeg[`C${segTotalRow}`] = { t: "n", f: `SUM(C${segStartRow}:C${segEndRow})` };
+    wsSeg[`D${segTotalRow}`] = {
+      t: "n",
+      f: `SUM(D${segStartRow}:D${segEndRow})`,
+      z: "#,##0",
+    };
+    wsSeg[`E${segTotalRow}`] = {
+      t: "n",
+      f: `SUM(E${segStartRow}:E${segEndRow})`,
+      z: "0.00",
+    };
+    if (wsSeg[`F${segTotalRow}`]) wsSeg[`F${segTotalRow}`].z = "0.00";
+    wsSeg[`G${segTotalRow}`] = {
+      t: "n",
+      f: `SUM(G${segStartRow}:G${segEndRow})`,
+      z: "0.00",
+    };
+    wsSeg[`H${segTotalRow}`] = { t: "n", f: `SUM(H${segStartRow}:H${segEndRow})` };
+    XLSX.utils.book_append_sheet(wb, wsSeg, "Rekap_Segmen");
+
+    // 3. SHEET ITEM HPS & REALISASI VOLUME
+    const hpsAoa: (string | number | null)[][] = [
+      ["DAFTAR KUANTITAS & HARGA (HPS) SERTA REALISASI VOLUME"],
+      [state.projectInfo.namaPaket],
+      [],
+      [
+        "Kode",
+        "Uraian Pekerjaan",
+        "Satuan",
+        "Volume HPS",
+        "Harga Satuan (Rp)",
+        "Jumlah HPS (Rp)",
+        "Vol. Realisasi",
+        "Progres Item (%)",
+        "Kode AHSP",
+      ],
+    ];
+
+    const hpsFormulaRows: number[] = [];
+    for (const seg of SEGMENTS) {
+      const segItems = state.hpsItems.filter((it) => it.segmentCode === seg.code);
+      if (segItems.length === 0) continue;
+      hpsAoa.push([seg.code, seg.name.toUpperCase(), null, null, null, null, null, null, null]);
+
+      for (const it of segItems) {
+        const cumVol = getCumulativeVolumeForItem(it.id, latestApprovedWeek, false);
+        const itemPct = it.volume > 0 ? Math.min(100, (cumVol / it.volume) * 100) : 0;
+        hpsAoa.push([
+          it.code,
+          it.description,
+          it.unit,
+          it.volume,
+          it.unitPrice,
+          it.volume * it.unitPrice,
+          cumVol,
+          Number(itemPct.toFixed(2)),
+          it.ahsp || "-",
+        ]);
+        hpsFormulaRows.push(hpsAoa.length);
+      }
+    }
+
+    const hpsTotalRow = hpsAoa.length + 1;
+    hpsAoa.push([
+      "TOTAL",
+      "JUMLAH TOTAL NILAI HPS (SEBELUM PPN)",
+      null,
+      null,
+      null,
+      totalHpsAmount,
+      null,
+      Number(overallRealizationPercent.toFixed(2)),
+      null,
+    ]);
+
+    const wsHps = XLSX.utils.aoa_to_sheet(hpsAoa);
+    wsHps["!cols"] = [
+      { wch: 11 },
+      { wch: 62 },
+      { wch: 10 },
+      { wch: 14 },
+      { wch: 19 },
+      { wch: 21 },
+      { wch: 15 },
+      { wch: 16 },
+      { wch: 16 },
+    ];
+    wsHps["!merges"] = [
+      { s: { r: 0, c: 0 }, e: { r: 0, c: 8 } },
+      { s: { r: 1, c: 0 }, e: { r: 1, c: 8 } },
+    ];
+
+    for (const r of hpsFormulaRows) {
+      if (wsHps[`D${r}`]) wsHps[`D${r}`].z = "#,##0.00";
+      if (wsHps[`E${r}`]) wsHps[`E${r}`].z = "#,##0";
+      wsHps[`F${r}`] = {
+        t: "n",
+        f: `D${r}*E${r}`,
+        z: "#,##0",
+      };
+      if (wsHps[`G${r}`]) wsHps[`G${r}`].z = "#,##0.00";
+      if (wsHps[`H${r}`]) wsHps[`H${r}`].z = "0.00";
+    }
+    if (hpsFormulaRows.length > 0) {
+      const sumExpr = hpsFormulaRows.map((r) => `F${r}`).join("+");
+      wsHps[`F${hpsTotalRow}`] = { t: "n", f: sumExpr, z: "#,##0" };
+    }
+    XLSX.utils.book_append_sheet(wb, wsHps, "Item_HPS");
+
+    // 4. SHEET PROYEKSI ANGGARAN
+    const terminAoa: (string | number | null)[][] = [
+      ["PROYEKSI ANGGARAN & RENCANA PENCAIRAN TERMIN"],
+      [state.projectInfo.namaPaket],
+      [`Pagu / Nilai Kontrak Acuan: ${formatRupiah(budgetBase)}`],
+      [],
+      [
+        "No",
+        "Nama Tahap / Termin",
+        "Tanggal Rencana",
+        "Jumlah Uang Tahap (Rp)",
+        "Akumulasi Cair (Rp)",
+        "Porsi Tahap (%)",
+        "Akumulasi (%)",
+      ],
+    ];
+
+    let accTerminRp = 0;
+    if (state.termins.length === 0) {
+      terminAoa.push([1, "Belum ada rencana pencairan yang diinput", "-", 0, 0, 0, 0]);
+    } else {
+      state.termins.forEach((t, idx) => {
+        const amt = Math.max(0, Number(t.cumulativePercent) || 0);
+        accTerminRp += amt;
+        const pct = budgetBase > 0 ? (amt / budgetBase) * 100 : 0;
+        const cumPct = budgetBase > 0 ? (accTerminRp / budgetBase) * 100 : 0;
+        terminAoa.push([
+          idx + 1,
+          t.stageName,
+          t.targetDate || "-",
+          amt,
+          accTerminRp,
+          Number(pct.toFixed(2)),
+          Number(cumPct.toFixed(2)),
+        ]);
+      });
+    }
+
+    const tStart = 6;
+    const tEnd = terminAoa.length;
+    const tTotalRow = tEnd + 1;
+    terminAoa.push([
+      null,
+      "TOTAL RENCANA PENCAIRAN",
+      null,
+      null,
+      accTerminRp,
+      null,
+      budgetBase > 0 ? Number(((accTerminRp / budgetBase) * 100).toFixed(2)) : 0,
+    ]);
+
+    const wsTermin = XLSX.utils.aoa_to_sheet(terminAoa);
+    wsTermin["!cols"] = [
+      { wch: 6 },
+      { wch: 30 },
+      { wch: 18 },
+      { wch: 24 },
+      { wch: 24 },
+      { wch: 16 },
+      { wch: 16 },
+    ];
+    wsTermin["!merges"] = [
+      { s: { r: 0, c: 0 }, e: { r: 0, c: 6 } },
+      { s: { r: 1, c: 0 }, e: { r: 1, c: 6 } },
+      { s: { r: 2, c: 0 }, e: { r: 2, c: 6 } },
+    ];
+    for (let r = tStart; r <= tEnd; r++) {
+      if (wsTermin[`D${r}`]) wsTermin[`D${r}`].z = "#,##0";
+      if (wsTermin[`E${r}`]) wsTermin[`E${r}`].z = "#,##0";
+      if (wsTermin[`F${r}`]) wsTermin[`F${r}`].z = "0.00";
+      if (wsTermin[`G${r}`]) wsTermin[`G${r}`].z = "0.00";
+    }
+    wsTermin[`D${tTotalRow}`] = { t: "n", f: `SUM(D${tStart}:D${tEnd})`, z: "#,##0" };
+    if (wsTermin[`E${tTotalRow}`]) wsTermin[`E${tTotalRow}`].z = "#,##0";
+    wsTermin[`F${tTotalRow}`] = { t: "n", f: `SUM(F${tStart}:F${tEnd})`, z: "0.00" };
+    if (wsTermin[`G${tTotalRow}`]) wsTermin[`G${tTotalRow}`].z = "0.00";
+    XLSX.utils.book_append_sheet(wb, wsTermin, "Proyeksi_Anggaran");
+
+    // 5. SHEET KENDALA AGHT & KURVA S MINGGUAN
+    const totalWeeksCount = Math.max(
+      state.planCurve.length,
+      approvedWeeks.length > 0 ? approvedWeeks[approvedWeeks.length - 1].week : 0,
+      1
+    );
+
+    const extraAoa: (string | number | null)[][] = [
+      ["LAPORAN KENDALA (AGHT) & DATA KURVA S MINGGUAN"],
+      [state.projectInfo.namaPaket],
+      [],
+      ["A. DAFTAR KENDALA LAPANGAN (AGHT)", null, null, null, null, null],
+      ["No", "Tanggal", "Segmen", "Kategori", "Uraian Kendala", "Tindak Lanjut / Status"],
+    ];
+
+    if (state.issues.length === 0) {
+      extraAoa.push([1, "-", "-", "-", "Tidak ada laporan kendala tercatat.", "-"]);
+    } else {
+      state.issues.forEach((iss, idx) => {
+        extraAoa.push([
+          idx + 1,
+          iss.date,
+          iss.segmentCode,
+          iss.category,
+          iss.description,
+          `${iss.status} (${iss.followedUpBy})`,
+        ]);
+      });
+    }
+
+    extraAoa.push([]);
+    extraAoa.push(["B. TABEL KURVA S (RENCANA VS REALISASI)", null, null, null, null, null]);
+    extraAoa.push([
+      "Minggu ke",
+      "Rencana Kumulatif (%)",
+      "Realisasi Kumulatif (%)",
+      "Deviasi (%)",
+      "Status Laporan",
+      null,
+    ]);
+
+    for (let w = 1; w <= totalWeeksCount; w++) {
+      const planVal =
+        state.planCurve[w - 1] !== undefined ? Number(state.planCurve[w - 1].toFixed(2)) : null;
+      const actualPt = actualCurvePoints.find((pt) => pt.week === w);
+      const actualVal = actualPt ? Number(actualPt.percent.toFixed(2)) : null;
+      const devVal =
+        planVal !== null && actualVal !== null ? Number((actualVal - planVal).toFixed(2)) : null;
+      const rep = state.weeklyReports.find((r) => r.week === w);
+      extraAoa.push([w, planVal, actualVal, devVal, rep ? rep.status : "-", null]);
+    }
+
+    const wsExtra = XLSX.utils.aoa_to_sheet(extraAoa);
+    wsExtra["!cols"] = [
+      { wch: 12 },
+      { wch: 22 },
+      { wch: 22 },
+      { wch: 16 },
+      { wch: 52 },
+      { wch: 26 },
+    ];
+    wsExtra["!merges"] = [
+      { s: { r: 0, c: 0 }, e: { r: 0, c: 5 } },
+      { s: { r: 1, c: 0 }, e: { r: 1, c: 5 } },
+    ];
+    XLSX.utils.book_append_sheet(wb, wsExtra, "Kendala_dan_KurvaS");
+
+    saveState((prev) => ({
+      ...prev,
+      logs: addLog("mengekspor laporan & backup Excel lengkap (5 sheet)", prev),
     }));
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(segRows), "Realisasi_Segmen");
-    XLSX.writeFile(wb, `Ekspor_Monitoring_NUFReP_Kedurus_${selectedYear}.xlsx`);
+
+    XLSX.writeFile(wb, `Laporan_Monitoring_NUFReP_Kedurus_${dateStamp}.xlsx`);
   };
 
   // ---------------- CETAK PDF RESMI SESUAI FORMAT LAPORAN PROGRES MINGGUAN ----------------
@@ -2827,7 +3211,7 @@ export default function MonitoringNufrepApp() {
                     onClick={handleExportAllData}
                     className="border border-slate-200 px-3 py-1.5 rounded-lg text-xs font-semibold"
                   >
-                    Unduh CSV / Excel
+                    Unduh Excel Lengkap
                   </button>
                   <button
                     onClick={() => handlePrintOfficialReport()}
