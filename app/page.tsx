@@ -102,8 +102,22 @@ export default function MonitoringNufrepApp() {
   const [loginError, setLoginError] = useState("");
   const [loginLoading, setLoginLoading] = useState(false);
 
-  // App state
-  const [state, setState] = useState<NufrepAppState>(INITIAL_STATE);
+  // App state dengan default proyek Kedurus Surabaya
+  const kedurusDefaultState: NufrepAppState = useMemo(
+    () => ({
+      ...INITIAL_STATE,
+      projectInfo: {
+        ...INITIAL_STATE.projectInfo,
+        namaPaket:
+          INITIAL_STATE.projectInfo.namaPaket ||
+          "Pengendali Banjir Kali Kedurus Di Kota Surabaya",
+        lokasi: INITIAL_STATE.projectInfo.lokasi || "Kali Kedurus, Kota Surabaya",
+      },
+    }),
+    []
+  );
+
+  const [state, setState] = useState<NufrepAppState>(kedurusDefaultState);
   const [loaded, setLoaded] = useState(false);
   const [isConnected, setIsConnected] = useState(false);
   const [activeTab, setActiveTab] = useState<MenuTab>("dashboard");
@@ -176,18 +190,21 @@ export default function MonitoringNufrepApp() {
         if (!error) {
           if (data) {
             const merged: NufrepAppState = {
-              projectInfo: { ...INITIAL_STATE.projectInfo, ...(data.project_info || {}) },
+              projectInfo: {
+                ...kedurusDefaultState.projectInfo,
+                ...(data.project_info || {}),
+              },
               planCurve: data.plan_curve || [],
               hpsLocked: Boolean(data.hps_locked),
-              hpsItems: data.hps_items?.length ? data.hps_items : INITIAL_STATE.hpsItems,
+              hpsItems: data.hps_items?.length ? data.hps_items : kedurusDefaultState.hpsItems,
               weeklyReports: data.weekly_reports?.length
                 ? data.weekly_reports
-                : INITIAL_STATE.weeklyReports,
+                : kedurusDefaultState.weeklyReports,
               issues: data.issues || [],
               photos: data.photos || [],
               termins: data.termins || [],
-              users: data.users?.length ? data.users : INITIAL_STATE.users,
-              logs: data.logs?.length ? data.logs : INITIAL_STATE.logs,
+              users: data.users?.length ? data.users : kedurusDefaultState.users,
+              logs: data.logs?.length ? data.logs : kedurusDefaultState.logs,
             };
             setState(merged);
             setPlanText(merged.planCurve.join("\n"));
@@ -197,16 +214,16 @@ export default function MonitoringNufrepApp() {
           } else {
             await supabase.from("nufrep_state").upsert({
               id: "default_project",
-              project_info: INITIAL_STATE.projectInfo,
-              plan_curve: INITIAL_STATE.planCurve,
-              hps_locked: INITIAL_STATE.hpsLocked,
-              hps_items: INITIAL_STATE.hpsItems,
-              weekly_reports: INITIAL_STATE.weeklyReports,
-              issues: INITIAL_STATE.issues,
-              photos: INITIAL_STATE.photos,
-              termins: INITIAL_STATE.termins,
-              users: INITIAL_STATE.users,
-              logs: INITIAL_STATE.logs,
+              project_info: kedurusDefaultState.projectInfo,
+              plan_curve: kedurusDefaultState.planCurve,
+              hps_locked: kedurusDefaultState.hpsLocked,
+              hps_items: kedurusDefaultState.hpsItems,
+              weekly_reports: kedurusDefaultState.weeklyReports,
+              issues: kedurusDefaultState.issues,
+              photos: kedurusDefaultState.photos,
+              termins: kedurusDefaultState.termins,
+              users: kedurusDefaultState.users,
+              logs: kedurusDefaultState.logs,
               updated_at: new Date().toISOString(),
             });
             setIsConnected(true);
@@ -220,7 +237,7 @@ export default function MonitoringNufrepApp() {
     }
 
     initLoad();
-  }, [sessionEmail]);
+  }, [sessionEmail, kedurusDefaultState]);
 
   // Match logged-in user (supports both username@nufrep.local and email)
   const currentUserRecord = useMemo(() => {
@@ -604,7 +621,7 @@ export default function MonitoringNufrepApp() {
       Status: s.statusLabel,
     }));
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(segRows), "Realisasi_Segmen");
-    XLSX.writeFile(wb, `Ekspor_Monitoring_NUFReP_${selectedYear}.xlsx`);
+    XLSX.writeFile(wb, `Ekspor_Monitoring_NUFReP_Kedurus_${selectedYear}.xlsx`);
   };
 
   // ---------------- CETAK PDF RESMI SESUAI FORMAT LAPORAN PROGRES MINGGUAN ----------------
@@ -1309,6 +1326,15 @@ export default function MonitoringNufrepApp() {
   const deviationPercent =
     currentPlanTarget !== null ? overallRealizationPercent - currentPlanTarget : null;
 
+  const overallStatusBadge =
+    latestApprovedWeek === 0 && overallRealizationPercent === 0
+      ? { label: "Belum mulai", cls: "bg-slate-100 text-slate-600" }
+      : deviationPercent !== null && deviationPercent < -5
+      ? { label: "Terlambat", cls: "bg-rose-100 text-rose-700" }
+      : deviationPercent !== null && deviationPercent < 0
+      ? { label: "Perlu Perhatian", cls: "bg-amber-100 text-amber-700" }
+      : { label: "Aman", cls: "bg-emerald-100 text-emerald-700" };
+
   return (
     <div className="min-h-screen flex flex-col md:flex-row bg-[#F8FAFC]">
       {/* SIDEBAR */}
@@ -1546,8 +1572,16 @@ export default function MonitoringNufrepApp() {
                 </div>
               </div>
 
-              <h2 className="text-base font-bold text-slate-800">
-                Pekerjaan belum dilaporkan: laporan minggu ke-{activeReport.week} menunggu diisi kontraktor
+              <h2 className="text-lg font-bold text-slate-800">
+                {latestApprovedWeek === 0 && overallRealizationPercent === 0
+                  ? `Belum ada progres disetujui (Laporan minggu ke-${activeReport.week}: ${activeReport.status})`
+                  : `Progres ${formatPercent(overallRealizationPercent)} di minggu ke-${latestApprovedWeek}${
+                      currentPlanTarget !== null
+                        ? `, rencana ${formatPercent(currentPlanTarget)} (${
+                            (deviationPercent || 0) >= 0 ? "+" : ""
+                          }${(deviationPercent || 0).toFixed(2).replace(".", ",")})`
+                        : ""
+                    }`}
               </h2>
 
               {/* Contract Card */}
@@ -1690,8 +1724,10 @@ export default function MonitoringNufrepApp() {
                 <div className="bg-white rounded-xl p-5 shadow-sm border border-slate-200/80">
                   <div className="flex justify-between items-center mb-3">
                     <h3 className="font-bold text-slate-800 text-sm">Progres pekerjaan</h3>
-                    <span className="text-xs text-slate-400">
-                      {latestApprovedWeek === 0 ? "Belum mulai" : `Berjalan (M${latestApprovedWeek})`}
+                    <span
+                      className={`text-xs font-semibold px-2.5 py-0.5 rounded-md ${overallStatusBadge.cls}`}
+                    >
+                      {overallStatusBadge.label}
                     </span>
                   </div>
                   <div className="grid grid-cols-3 gap-3">
@@ -1790,6 +1826,12 @@ export default function MonitoringNufrepApp() {
                         {segmentStats.filter((s) => s.statusLabel === "Aman").length}
                       </span>
                     </div>
+                    <div className="flex justify-between items-center bg-slate-50 p-2.5 rounded-lg border-l-4 border-slate-400">
+                      <span>Belum mulai</span>
+                      <span className="font-bold text-slate-700 text-sm">
+                        {segmentStats.filter((s) => s.statusLabel === "Belum mulai").length}
+                      </span>
+                    </div>
                   </div>
                 </div>
 
@@ -1823,6 +1865,12 @@ export default function MonitoringNufrepApp() {
                       <span>Selesai</span>
                       <span className="font-bold text-emerald-600 text-sm">
                         {state.issues.filter((i) => i.status === "Selesai").length}
+                      </span>
+                    </div>
+                    <div className="flex justify-between items-center bg-slate-100 p-2.5 rounded-lg border-l-4 border-[#4338CA]">
+                      <span className="font-semibold text-slate-700">Total laporan</span>
+                      <span className="font-bold text-slate-800 text-sm">
+                        {state.issues.length}
                       </span>
                     </div>
                   </div>
@@ -1967,7 +2015,7 @@ export default function MonitoringNufrepApp() {
                     <div className="flex gap-2">
                       <input
                         type="text"
-                        placeholder="Misal: Utilitas pipa PDAM melintang di trase saluran..."
+                        placeholder="Misal: Utilitas pipa PDAM melintang di trase Kali Kedurus..."
                         value={newIssue.description}
                         onChange={(e) => setNewIssue({ ...newIssue, description: e.target.value })}
                         className="flex-1 bg-white border border-slate-300 rounded-lg p-2"
