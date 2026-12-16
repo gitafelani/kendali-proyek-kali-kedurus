@@ -149,9 +149,9 @@ export default function MonitoringNufrepApp() {
 
   // Termin form states
   const [newTermin, setNewTermin] = useState({
-    stageName: "Termin 1 (Uang Muka / Tahap I)",
+    stageName: "Termin 1",
     targetDate: "",
-    cumulativePercent: 20,
+    cumulativePercent: 0,
   });
 
   // 1. Check Supabase Auth Session
@@ -721,9 +721,13 @@ export default function MonitoringNufrepApp() {
 
     let terminPolyline = "";
     if (state.termins.length > 0) {
+      const budgetBase = state.projectInfo.nilaiKontrak || totalHpsAmount;
       const tPts = [`${getX(0)},${getY(0)}`];
+      let accRp = 0;
       state.termins.forEach((t, idx) => {
-        tPts.push(`${getX((idx + 1) * 10)},${getY(t.cumulativePercent)}`);
+        accRp += Math.max(0, Number(t.cumulativePercent) || 0);
+        const pct = budgetBase > 0 ? Math.min(100, (accRp / budgetBase) * 100) : 0;
+        tPts.push(`${getX((idx + 1) * 10)},${getY(pct)}`);
       });
       terminPolyline = `<polyline fill="none" stroke="#10B981" stroke-width="2" points="${tPts.join(
         " "
@@ -1920,10 +1924,15 @@ export default function MonitoringNufrepApp() {
                 <CurveChart
                   planCurve={state.planCurve}
                   actualPoints={actualCurvePoints}
-                  terminPoints={state.termins.map((t, idx) => ({
-                    week: (idx + 1) * 10,
-                    percent: t.cumulativePercent,
-                  }))}
+                  terminPoints={(() => {
+                    const budgetBase = state.projectInfo.nilaiKontrak || totalHpsAmount;
+                    let accRp = 0;
+                    return state.termins.map((t, idx) => {
+                      accRp += Math.max(0, Number(t.cumulativePercent) || 0);
+                      const pct = budgetBase > 0 ? Math.min(100, (accRp / budgetBase) * 100) : 0;
+                      return { week: (idx + 1) * 10, percent: pct };
+                    });
+                  })()}
                 />
                 <p className="text-[11px] text-slate-500 mt-2">
                   {state.planCurve.length === 0
@@ -2771,57 +2780,6 @@ export default function MonitoringNufrepApp() {
               </div>
             );
           })()}
-
-                {currentRole === "PPK" || currentRole === "Admin Sistem" ? (
-                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 pt-2 text-xs">
-                    <input
-                      type="text"
-                      placeholder="Nama Termin (mis. Termin 1)"
-                      value={newTermin.stageName}
-                      onChange={(e) => setNewTermin({ ...newTermin, stageName: e.target.value })}
-                      className="border border-slate-300 rounded-lg p-2"
-                    />
-                    <input
-                      type="date"
-                      value={newTermin.targetDate}
-                      onChange={(e) => setNewTermin({ ...newTermin, targetDate: e.target.value })}
-                      className="border border-slate-300 rounded-lg p-2"
-                    />
-                    <input
-                      type="number"
-                      min="1"
-                      max="100"
-                      value={newTermin.cumulativePercent}
-                      onChange={(e) =>
-                        setNewTermin({ ...newTermin, cumulativePercent: Number(e.target.value) })
-                      }
-                      className="border border-slate-300 rounded-lg p-2"
-                    />
-                    <button
-                      onClick={() => {
-                        const created: TerminPlan = {
-                          id: `tr-${Date.now()}`,
-                          stageName: newTermin.stageName,
-                          targetDate: newTermin.targetDate,
-                          cumulativePercent: newTermin.cumulativePercent,
-                        };
-                        saveState((prev) => ({
-                          ...prev,
-                          termins: [...prev.termins, created],
-                          logs: addLog(`menambahkan rencana pencairan ${created.stageName}`, prev),
-                        }));
-                      }}
-                      className="bg-[#4338CA] hover:bg-indigo-800 text-white font-semibold rounded-lg px-4 py-2"
-                    >
-                      + Tambah Tahap
-                    </button>
-                  </div>
-                ) : (
-                  <p className="text-xs text-slate-400">Hanya PPK / Admin yang bisa mengisi.</p>
-                )}
-              </div>
-            </div>
-          )}
 
           {/* ================= REKAPITULASI & RIWAYAT ================= */}
           {activeTab === "rekap" && (
