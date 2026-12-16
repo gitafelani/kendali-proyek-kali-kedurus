@@ -50,7 +50,7 @@ function PuLogoIcon({ className = "w-10 h-10" }: { className?: string }) {
       className={`${className} rounded-lg shadow shrink-0`}
       aria-label="Logo Kementerian Pekerjaan Umum"
     >
-      <rect x="0" y="0" width="100" height="100" fill="#C2410C" />
+      <rect x="0" y="0" width="100" height="100" fill="#FDB913" />
       <rect
         x="3"
         y="3"
@@ -980,7 +980,7 @@ export default function MonitoringNufrepApp() {
       <body>
         <div class="kop-header">
           <svg viewBox="0 0 100 100" width="46" height="46" xmlns="http://www.w3.org/2000/svg">
-            <rect x="0" y="0" width="100" height="100" fill="#C2410C" />
+            <rect x="0" y="0" width="100" height="100" fill="#FDB913" />
             <rect x="3" y="3" width="94" height="94" fill="none" stroke="#001489" stroke-width="4.5" />
             <path d="M 21 8 H 58 V 55 C 58 67 66 74 75 74 C 83 74 88 68 88 59 H 93 V 92 H 57 C 57 79 47 70 35 70 C 23 70 14 79 14 92 H 7 V 57 H 21 C 38 57 50 45 50 32 C 50 20 39 13 21 13 Z" fill="#001489" />
           </svg>
