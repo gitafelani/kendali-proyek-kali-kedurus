@@ -154,22 +154,43 @@ export default function MonitoringNufrepApp() {
     cumulativePercent: 0,
   });
 
-  // 1. Check Supabase Auth Session
+  // 1. Check Supabase Auth Session (wajib login ulang saat tab ditutup)
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase) {
       setAuthChecking(false);
       return;
     }
 
-    supabase.auth.getSession().then(({ data }) => {
-      setSessionEmail(data.session?.user?.email ?? null);
-      setAuthChecking(false);
-    });
+    const tabActive =
+      typeof window !== "undefined"
+        ? window.sessionStorage.getItem("nufrep_tab_active")
+        : null;
+
+    if (!tabActive) {
+      supabase.auth.signOut().finally(() => {
+        setSessionEmail(null);
+        setAuthChecking(false);
+      });
+    } else {
+      supabase.auth.getSession().then(({ data }) => {
+        if (data.session?.user?.email) {
+          setSessionEmail(data.session.user.email);
+        } else {
+          window.sessionStorage.removeItem("nufrep_tab_active");
+          setSessionEmail(null);
+        }
+        setAuthChecking(false);
+      });
+    }
 
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, session) => {
-      setSessionEmail(session?.user?.email ?? null);
+      if (session?.user?.email && window.sessionStorage.getItem("nufrep_tab_active")) {
+        setSessionEmail(session.user.email);
+      } else if (!session) {
+        setSessionEmail(null);
+      }
     });
 
     return () => subscription.unsubscribe();
@@ -426,17 +447,27 @@ export default function MonitoringNufrepApp() {
     const rawInput = loginInput.trim().toLowerCase();
     const resolvedEmail = rawInput.includes("@") ? rawInput : `${rawInput}@nufrep.local`;
 
-    const { error } = await supabase.auth.signInWithPassword({
+    const { data, error } = await supabase.auth.signInWithPassword({
       email: resolvedEmail,
       password: loginPassword,
     });
     setLoginLoading(false);
     if (error) {
       setLoginError("Username atau kata sandi tidak sesuai.");
+      return;
+    }
+    if (typeof window !== "undefined") {
+      window.sessionStorage.setItem("nufrep_tab_active", "1");
+    }
+    if (data.user?.email) {
+      setSessionEmail(data.user.email);
     }
   };
 
   const handleLogout = async () => {
+    if (typeof window !== "undefined") {
+      window.sessionStorage.removeItem("nufrep_tab_active");
+    }
     if (supabase) {
       await supabase.auth.signOut();
     }
