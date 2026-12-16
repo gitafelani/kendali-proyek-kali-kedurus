@@ -37,10 +37,10 @@ type MenuTab =
   | "kendala"
   | "mingguan"
   | "fisik"
-  | "prognosis"
+  | "anggaran"
   | "rekap"
   | "pengguna"
-  | "master";
+  | "database proyek";
 
 function PuLogoIcon({ className = "w-10 h-10" }: { className?: string }) {
   return (
@@ -1842,7 +1842,7 @@ export default function MonitoringNufrepApp() {
                 active={activeTab === "master"}
                 onClick={() => setActiveTab("master")}
                 icon={<Database className="w-4 h-4" />}
-                label="Data proyek"
+                label="Database proyek"
               />
             </div>
           </div>
