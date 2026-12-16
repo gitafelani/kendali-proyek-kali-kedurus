@@ -37,10 +37,10 @@ type MenuTab =
   | "kendala"
   | "mingguan"
   | "fisik"
-  | "anggaran"
+  | "prognosis"
   | "rekap"
   | "pengguna"
-  | "database proyek";
+  | "master";
 
 function PuLogoIcon({ className = "w-10 h-10" }: { className?: string }) {
   return (
@@ -91,6 +91,22 @@ function escapeHtml(str: string): string {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
+}
+
+function getBreadcrumbLabel(tab: MenuTab): string {
+  if (tab === "prognosis") return "Anggaran";
+  if (tab === "master") return "Database proyek";
+  const map: Record<MenuTab, string> = {
+    dashboard: "Dashboard",
+    kendala: "Laporan kendala",
+    mingguan: "Progres mingguan",
+    fisik: "Realisasi fisik",
+    prognosis: "Anggaran",
+    rekap: "Rekapitulasi & Log aktivitas",
+    pengguna: "Daftar pengguna",
+    master: "Database proyek",
+  };
+  return map[tab];
 }
 
 export default function MonitoringNufrepApp() {
@@ -1933,7 +1949,7 @@ export default function MonitoringNufrepApp() {
           <div>
             <div className="text-xs text-slate-500">
               <span className="underline text-[#4338CA]">Monitoring NUFReP</span> /{" "}
-              <span className="capitalize font-medium text-slate-700">{activeTab}</span>
+              <span className="font-medium text-slate-700">{getBreadcrumbLabel(activeTab)}</span>
             </div>
             <div
               className={`flex items-center gap-1.5 mt-1 text-xs font-medium ${
@@ -2118,7 +2134,7 @@ export default function MonitoringNufrepApp() {
                 <h3 className="font-bold text-slate-800 text-sm">Deviasi progres</h3>
                 {deviationPercent === null ? (
                   <p className="text-xs text-slate-500 mt-2">
-                    Deviasi (realisasi – rencana) belum bisa dihitung karena jadwal rencana belum diisi di menu Data proyek.
+                    Deviasi (realisasi – rencana) belum bisa dihitung karena jadwal rencana belum diisi di menu Database proyek.
                   </p>
                 ) : (
                   <div className="mt-2 flex items-center gap-4">
@@ -2208,7 +2224,7 @@ export default function MonitoringNufrepApp() {
                   </div>
                   <p className="text-[11px] text-slate-500 mt-3">
                     {totalHpsAmount === 0
-                      ? "Volume dan harga satuan HPS belum diisi (menu Data proyek)."
+                      ? "Volume dan harga satuan HPS belum diisi (menu Database proyek)."
                       : `${filledHpsCount} dari ${state.hpsItems.length} item HPS telah terisi volume & harga.`}
                   </p>
                 </div>
@@ -2351,7 +2367,7 @@ export default function MonitoringNufrepApp() {
                 />
                 <p className="text-[11px] text-slate-500 mt-2">
                   {state.planCurve.length === 0
-                    ? "Garis rencana belum tampil karena jadwal rencana belum diisi di menu Data proyek. "
+                    ? "Garis rencana belum tampil karena jadwal rencana belum diisi di menu Database proyek. "
                     : ""}
                   Realisasi bertambah satu titik setiap laporan mingguan disetujui PPK.
                 </p>
@@ -2619,7 +2635,7 @@ export default function MonitoringNufrepApp() {
                     onClick={() => setActiveTab("master")}
                     className="bg-white border border-amber-300 font-semibold px-2.5 py-1 rounded ml-1"
                   >
-                    Data proyek → Item pekerjaan (HPS)
+                    Database proyek → Item pekerjaan (HPS)
                   </button>
                   .
                 </div>
@@ -2927,7 +2943,7 @@ export default function MonitoringNufrepApp() {
                         ? "Sumber: Nilai kontrak"
                         : totalHpsAmount > 0
                         ? "Sumber: Total HPS"
-                        : "Isi di menu Data proyek"}
+                        : "Isi di menu Database proyek"}
                     </div>
                   </div>
 
@@ -3410,13 +3426,13 @@ export default function MonitoringNufrepApp() {
             </div>
           )}
 
-          {/* ================= MASTER DATA ================= */}
+          {/* ================= DATABASE PROYEK ================= */}
           {activeTab === "master" && (
             <div className="space-y-6">
               {/* 1. Info Proyek */}
               <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-200/80 space-y-4">
                 <div>
-                  <h2 className="text-lg font-bold text-slate-800">Data proyek</h2>
+                  <h2 className="text-lg font-bold text-slate-800">Database proyek</h2>
                   <p className="text-xs text-slate-500">
                     Data induk proyek, jadwal rencana (Kurva S), dan HPS. Perubahan tersimpan otomatis ke database.
                   </p>
