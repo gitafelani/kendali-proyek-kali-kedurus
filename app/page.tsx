@@ -46,6 +46,12 @@ type MenuTab =
 
 type MasterSubTab = "info" | "plan" | "boq";
 
+type SegmentStatusLabel =
+  | "Belum mulai"
+  | "Aman"
+  | "Perlu Perhatian"
+  | "Terlambat";
+
 function PuLogoIcon({ className = "w-10 h-10" }: { className?: string }) {
   return (
     <svg
@@ -478,6 +484,11 @@ export default function MonitoringNufrepApp() {
   }, [approvedWeeks, state.hpsItems, totalHpsAmount]);
 
   const segmentStats = useMemo(() => {
+    const planTarget =
+      latestApprovedWeek > 0 && state.planCurve[latestApprovedWeek - 1] !== undefined
+        ? state.planCurve[latestApprovedWeek - 1]
+        : null;
+
     return SEGMENTS.map((seg) => {
       const segItems = state.hpsItems.filter((it) => it.segmentCode === seg.code);
       const segTotalRp = segItems.reduce((s, it) => s + it.volume * it.unitPrice, 0);
@@ -493,11 +504,15 @@ export default function MonitoringNufrepApp() {
         (iss) => iss.segmentCode === seg.code && iss.status !== "Selesai"
       ).length;
 
-      let statusLabel: "Belum mulai" | "Aman" | "Perlu Perhatian" | "Terlambat" =
-        "Belum mulai";
+      let statusLabel: SegmentStatusLabel = "Belum mulai";
       if (latestApprovedWeek > 0 || segProgress > 0) {
-        if (openIssues > 0) statusLabel = "Perlu Perhatian";
-        else statusLabel = "Aman";
+        if (planTarget !== null && segProgress < planTarget - 10) {
+          statusLabel = "Terlambat";
+        } else if (openIssues > 0) {
+          statusLabel = "Perlu Perhatian";
+        } else {
+          statusLabel = "Aman";
+        }
       }
 
       return {
@@ -510,7 +525,14 @@ export default function MonitoringNufrepApp() {
         statusLabel,
       };
     });
-  }, [state.hpsItems, totalHpsAmount, latestApprovedWeek, state.issues, state.weeklyReports]);
+  }, [
+    state.hpsItems,
+    state.planCurve,
+    totalHpsAmount,
+    latestApprovedWeek,
+    state.issues,
+    state.weeklyReports,
+  ]);
 
   const filteredSegmentStats = useMemo(() => {
     return segmentStats.filter((seg) => {
@@ -988,7 +1010,7 @@ export default function MonitoringNufrepApp() {
         (iss) => iss.segmentCode === seg.code && iss.status !== "Selesai"
       ).length;
 
-      let statusText = "Belum mulai";
+      let statusText: SegmentStatusLabel = "Belum mulai";
       if (effectiveWeekForCalc > 0 || segProgress > 0) {
         statusText = openIssuesCount > 0 ? "Perlu Perhatian" : "Aman";
       }
@@ -1614,15 +1636,25 @@ export default function MonitoringNufrepApp() {
                         </span>
                         <span className="px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200 font-medium">
                           Perlu Perhatian:{" "}
-                          {segmentStats.filter((s) => s.statusLabel === "Perlu Perhatian").length}
+                          {
+                            segmentStats.filter(
+                              (s) => s.statusLabel === "Perlu Perhatian"
+                            ).length
+                          }
                         </span>
                         <span className="px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200 font-medium">
                           Terlambat:{" "}
-                          {segmentStats.filter((s) => s.statusLabel === "Terlambat").length}
+                          {
+                            segmentStats.filter((s) => s.statusLabel === "Terlambat")
+                              .length
+                          }
                         </span>
                         <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 border border-slate-200 font-medium">
                           Belum mulai:{" "}
-                          {segmentStats.filter((s) => s.statusLabel === "Belum mulai").length}
+                          {
+                            segmentStats.filter((s) => s.statusLabel === "Belum mulai")
+                              .length
+                          }
                         </span>
                       </div>
                     </div>
