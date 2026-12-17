@@ -18,6 +18,8 @@ import {
   Search,
   Edit3,
   Save,
+  Trash2,
+  X,
   ChevronRight,
   ChevronDown,
   ShieldCheck,
@@ -154,14 +156,31 @@ export default function MonitoringNufrepApp() {
   const [selectedWeek, setSelectedWeek] = useState<number>(1);
   const [inspectSegment, setInspectSegment] = useState<string | null>(null);
 
-  // Issue form states
+  // Issue form & edit states
   const [showIssueForm, setShowIssueForm] = useState(false);
+  const [editingIssueId, setEditingIssueId] = useState<string | null>(null);
+  const [editIssueDraft, setEditIssueDraft] = useState<{
+    segmentCode: string;
+    category: IssueReport["category"];
+    description: string;
+    followedUpBy: string;
+    status: IssueReport["status"];
+  }>({
+    segmentCode: "C.1",
+    category: "Hambatan",
+    description: "",
+    followedUpBy: "-",
+    status: "Belum ditindaklanjuti",
+  });
   const [newIssue, setNewIssue] = useState({
     segmentCode: "C.1",
     itemCode: "",
     category: "Hambatan" as IssueReport["category"],
     description: "",
   });
+
+  // User row edit highlight state
+  const [editingUserId, setEditingUserId] = useState<string | null>(null);
 
   // Termin form states
   const [newTermin, setNewTermin] = useState({
@@ -2411,12 +2430,30 @@ export default function MonitoringNufrepApp() {
                     Kategori AGHT: Ancaman, Gangguan, Hambatan, Tantangan.
                   </p>
                 </div>
-                <button
-                  onClick={() => setShowIssueForm(!showIssueForm)}
-                  className="bg-[#4338CA] hover:bg-indigo-800 text-white font-bold text-xs px-4 py-2 rounded-lg flex items-center gap-1.5"
-                >
-                  <Plus className="w-4 h-4" /> Tambah Laporan AGHT
-                </button>
+                <div className="flex gap-2">
+                  {state.issues.length > 0 && (
+                    <button
+                      onClick={() => {
+                        if (!confirm("Hapus semua laporan kendala?")) return;
+                        saveState((prev) => ({
+                          ...prev,
+                          issues: [],
+                          logs: addLog("menghapus semua laporan kendala", prev),
+                        }));
+                        setEditingIssueId(null);
+                      }}
+                      className="border border-rose-200 text-rose-600 hover:bg-rose-50 font-semibold text-xs px-3 py-2 rounded-lg flex items-center gap-1"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> Hapus Semua
+                    </button>
+                  )}
+                  <button
+                    onClick={() => setShowIssueForm(!showIssueForm)}
+                    className="bg-[#4338CA] hover:bg-indigo-800 text-white font-bold text-xs px-4 py-2 rounded-lg flex items-center gap-1.5"
+                  >
+                    <Plus className="w-4 h-4" /> Tambah Laporan AGHT
+                  </button>
+                </div>
               </div>
 
               {showIssueForm && (
@@ -2502,48 +2539,218 @@ export default function MonitoringNufrepApp() {
                       <th className="p-3">Laporan AGHT</th>
                       <th className="p-3">Ditindaklanjuti Oleh</th>
                       <th className="p-3">Status</th>
+                      <th className="p-3 text-right">Aksi</th>
                     </tr>
                   </thead>
                   <tbody>
                     {state.issues.length === 0 ? (
                       <tr>
-                        <td colSpan={5} className="p-4 text-slate-500">
+                        <td colSpan={6} className="p-4 text-slate-500">
                           Belum ada laporan kendala.
                         </td>
                       </tr>
                     ) : (
-                      state.issues.map((iss) => (
-                        <tr key={iss.id} className="border-b border-slate-100">
-                          <td className="p-3">{iss.date}</td>
-                          <td className="p-3 font-semibold">{iss.segmentCode}</td>
-                          <td className="p-3">
-                            <span className="font-bold text-[#4338CA]">[{iss.category}]</span>{" "}
-                            {iss.description}
-                          </td>
-                          <td className="p-3">{iss.followedUpBy}</td>
-                          <td className="p-3">
-                            <select
-                              value={iss.status}
-                              onChange={(e) => {
-                                const st = e.target.value as IssueReport["status"];
-                                saveState((prev) => ({
-                                  ...prev,
-                                  issues: prev.issues.map((x) =>
-                                    x.id === iss.id
-                                      ? { ...x, status: st, followedUpBy: currentRole }
-                                      : x
-                                  ),
-                                }));
-                              }}
-                              className="border border-slate-300 rounded px-2 py-1 bg-white"
-                            >
-                              <option value="Belum ditindaklanjuti">Belum ditindaklanjuti</option>
-                              <option value="Sedang ditindaklanjuti">Sedang ditindaklanjuti</option>
-                              <option value="Selesai">Selesai</option>
-                            </select>
-                          </td>
-                        </tr>
-                      ))
+                      state.issues.map((iss) => {
+                        const isEditing = editingIssueId === iss.id;
+                        return (
+                          <tr key={iss.id} className="border-b border-slate-100">
+                            <td className="p-3">{iss.date}</td>
+                            <td className="p-3 font-semibold">
+                              {isEditing ? (
+                                <select
+                                  value={editIssueDraft.segmentCode}
+                                  onChange={(e) =>
+                                    setEditIssueDraft({
+                                      ...editIssueDraft,
+                                      segmentCode: e.target.value,
+                                    })
+                                  }
+                                  className="border border-slate-300 rounded px-2 py-1 bg-white"
+                                >
+                                  {SEGMENTS.map((s) => (
+                                    <option key={s.code} value={s.code}>
+                                      {s.code}
+                                    </option>
+                                  ))}
+                                </select>
+                              ) : (
+                                iss.segmentCode
+                              )}
+                            </td>
+                            <td className="p-3">
+                              {isEditing ? (
+                                <div className="flex gap-2">
+                                  <select
+                                    value={editIssueDraft.category}
+                                    onChange={(e) =>
+                                      setEditIssueDraft({
+                                        ...editIssueDraft,
+                                        category: e.target.value as IssueReport["category"],
+                                      })
+                                    }
+                                    className="border border-slate-300 rounded px-2 py-1 bg-white"
+                                  >
+                                    <option value="Ancaman">Ancaman</option>
+                                    <option value="Gangguan">Gangguan</option>
+                                    <option value="Hambatan">Hambatan</option>
+                                    <option value="Tantangan">Tantangan</option>
+                                  </select>
+                                  <input
+                                    type="text"
+                                    value={editIssueDraft.description}
+                                    onChange={(e) =>
+                                      setEditIssueDraft({
+                                        ...editIssueDraft,
+                                        description: e.target.value,
+                                      })
+                                    }
+                                    className="flex-1 border border-slate-300 rounded px-2 py-1 bg-white"
+                                  />
+                                </div>
+                              ) : (
+                                <>
+                                  <span className="font-bold text-[#4338CA]">[{iss.category}]</span>{" "}
+                                  {iss.description}
+                                </>
+                              )}
+                            </td>
+                            <td className="p-3">
+                              {isEditing ? (
+                                <input
+                                  type="text"
+                                  value={editIssueDraft.followedUpBy}
+                                  onChange={(e) =>
+                                    setEditIssueDraft({
+                                      ...editIssueDraft,
+                                      followedUpBy: e.target.value,
+                                    })
+                                  }
+                                  className="w-28 border border-slate-300 rounded px-2 py-1 bg-white"
+                                />
+                              ) : (
+                                iss.followedUpBy
+                              )}
+                            </td>
+                            <td className="p-3">
+                              {isEditing ? (
+                                <select
+                                  value={editIssueDraft.status}
+                                  onChange={(e) =>
+                                    setEditIssueDraft({
+                                      ...editIssueDraft,
+                                      status: e.target.value as IssueReport["status"],
+                                    })
+                                  }
+                                  className="border border-slate-300 rounded px-2 py-1 bg-white"
+                                >
+                                  <option value="Belum ditindaklanjuti">Belum ditindaklanjuti</option>
+                                  <option value="Sedang ditindaklanjuti">Sedang ditindaklanjuti</option>
+                                  <option value="Selesai">Selesai</option>
+                                </select>
+                              ) : (
+                                <select
+                                  value={iss.status}
+                                  onChange={(e) => {
+                                    const st = e.target.value as IssueReport["status"];
+                                    saveState((prev) => ({
+                                      ...prev,
+                                      issues: prev.issues.map((x) =>
+                                        x.id === iss.id
+                                          ? { ...x, status: st, followedUpBy: currentRole }
+                                          : x
+                                      ),
+                                      logs: addLog(
+                                        `mengubah status kendala segmen ${iss.segmentCode} menjadi ${st}`,
+                                        prev
+                                      ),
+                                    }));
+                                  }}
+                                  className="border border-slate-300 rounded px-2 py-1 bg-white"
+                                >
+                                  <option value="Belum ditindaklanjuti">Belum ditindaklanjuti</option>
+                                  <option value="Sedang ditindaklanjuti">Sedang ditindaklanjuti</option>
+                                  <option value="Selesai">Selesai</option>
+                                </select>
+                              )}
+                            </td>
+                            <td className="p-3 text-right whitespace-nowrap">
+                              {isEditing ? (
+                                <div className="inline-flex gap-1.5">
+                                  <button
+                                    onClick={() => {
+                                      if (!editIssueDraft.description.trim()) return;
+                                      saveState((prev) => ({
+                                        ...prev,
+                                        issues: prev.issues.map((x) =>
+                                          x.id === iss.id
+                                            ? {
+                                                ...x,
+                                                segmentCode: editIssueDraft.segmentCode,
+                                                category: editIssueDraft.category,
+                                                description: editIssueDraft.description.trim(),
+                                                followedUpBy:
+                                                  editIssueDraft.followedUpBy.trim() || "-",
+                                                status: editIssueDraft.status,
+                                              }
+                                            : x
+                                        ),
+                                        logs: addLog(
+                                          `mengedit laporan kendala segmen ${editIssueDraft.segmentCode}`,
+                                          prev
+                                        ),
+                                      }));
+                                      setEditingIssueId(null);
+                                    }}
+                                    className="bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1 rounded font-semibold inline-flex items-center gap-1"
+                                  >
+                                    <Save className="w-3 h-3" /> Simpan
+                                  </button>
+                                  <button
+                                    onClick={() => setEditingIssueId(null)}
+                                    className="border border-slate-200 hover:bg-slate-50 px-2 py-1 rounded font-medium inline-flex items-center gap-1"
+                                  >
+                                    <X className="w-3 h-3" /> Batal
+                                  </button>
+                                </div>
+                              ) : (
+                                <div className="inline-flex gap-1.5">
+                                  <button
+                                    onClick={() => {
+                                      setEditingIssueId(iss.id);
+                                      setEditIssueDraft({
+                                        segmentCode: iss.segmentCode,
+                                        category: iss.category,
+                                        description: iss.description,
+                                        followedUpBy: iss.followedUpBy,
+                                        status: iss.status,
+                                      });
+                                    }}
+                                    className="border border-slate-200 hover:bg-slate-50 text-slate-700 px-2.5 py-1 rounded font-medium inline-flex items-center gap-1"
+                                  >
+                                    <Edit3 className="w-3 h-3" /> Edit
+                                  </button>
+                                  <button
+                                    onClick={() => {
+                                      if (!confirm("Hapus laporan kendala ini?")) return;
+                                      saveState((prev) => ({
+                                        ...prev,
+                                        issues: prev.issues.filter((x) => x.id !== iss.id),
+                                        logs: addLog(
+                                          `menghapus laporan kendala pada segmen ${iss.segmentCode}`,
+                                          prev
+                                        ),
+                                      }));
+                                    }}
+                                    className="border border-rose-200 hover:bg-rose-50 text-rose-600 px-2.5 py-1 rounded font-medium inline-flex items-center gap-1"
+                                  >
+                                    <Trash2 className="w-3 h-3" /> Hapus
+                                  </button>
+                                </div>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })
                     )}
                   </tbody>
                 </table>
@@ -2552,258 +2759,329 @@ export default function MonitoringNufrepApp() {
           )}
 
           {/* ================= LAPORAN MINGGUAN ================= */}
-          {activeTab === "mingguan" && (
-            <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-200/80 space-y-4">
-              <div className="flex flex-wrap justify-between items-center gap-2">
-                <div className="flex items-center gap-3">
-                  <h2 className="text-lg font-bold text-slate-800">
-                    Laporan mingguan ke-{activeReport.week} (
-                    {state.projectInfo.tanggalSpmk || "tanggal SPMK belum diisi"})
-                  </h2>
-                  <select
-                    value={selectedWeek}
-                    onChange={(e) => setSelectedWeek(Number(e.target.value))}
-                    className="border border-slate-300 rounded-lg px-2.5 py-1 text-xs bg-white"
-                  >
-                    {state.weeklyReports.map((r) => (
-                      <option key={r.week} value={r.week}>
-                        Minggu ke-{r.week} ({r.status})
-                      </option>
-                    ))}
-                  </select>
-                </div>
+          {activeTab === "mingguan" && (() => {
+            const canEditWeeklyDraft =
+              (currentRole === "Kontraktor" || currentRole === "Admin Sistem") &&
+              activeReport.status === "Draft";
 
-                <button
-                  onClick={() => handlePrintOfficialReport(activeReport.week)}
-                  className="no-print border border-slate-200 hover:bg-slate-50 px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5"
-                >
-                  <Printer className="w-3.5 h-3.5" /> Cetak / PDF
-                </button>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex gap-1.5 text-xs">
-                  {(["Draft", "Diajukan", "Diperiksa", "Disetujui"] as const).map((st) => (
-                    <span
-                      key={st}
-                      className={`px-3 py-1.5 rounded-lg font-semibold ${
-                        activeReport.status === st
-                          ? "bg-[#4338CA] text-white"
-                          : "bg-slate-100 text-slate-500"
-                      }`}
+            return (
+              <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-200/80 space-y-4">
+                <div className="flex flex-wrap justify-between items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <h2 className="text-lg font-bold text-slate-800">
+                      Laporan mingguan ke-{activeReport.week} (
+                      {state.projectInfo.tanggalSpmk || "tanggal SPMK belum diisi"})
+                    </h2>
+                    <select
+                      value={selectedWeek}
+                      onChange={(e) => setSelectedWeek(Number(e.target.value))}
+                      className="border border-slate-300 rounded-lg px-2.5 py-1 text-xs bg-white"
                     >
-                      {st}
-                    </span>
-                  ))}
-                </div>
+                      {state.weeklyReports.map((r) => (
+                        <option key={r.week} value={r.week}>
+                          Minggu ke-{r.week} ({r.status})
+                        </option>
+                      ))}
+                    </select>
+                    {canEditWeeklyDraft && state.weeklyReports.length > 1 && (
+                      <button
+                        onClick={() => {
+                          if (!confirm(`Hapus laporan minggu ke-${activeReport.week}?`)) return;
+                          const remaining = state.weeklyReports.filter(
+                            (r) => r.week !== activeReport.week
+                          );
+                          const fallbackWeek = remaining[remaining.length - 1]?.week || 1;
+                          saveState((prev) => ({
+                            ...prev,
+                            weeklyReports: remaining,
+                            logs: addLog(
+                              `menghapus laporan mingguan ke-${activeReport.week}`,
+                              prev
+                            ),
+                          }));
+                          setSelectedWeek(fallbackWeek);
+                        }}
+                        className="no-print border border-rose-200 hover:bg-rose-50 text-rose-600 px-2.5 py-1 rounded-lg text-xs font-semibold inline-flex items-center gap-1"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" /> Hapus minggu
+                      </button>
+                    )}
+                  </div>
 
-                <div className="flex gap-2 text-xs no-print">
-                  {(currentRole === "Kontraktor" || currentRole === "Admin Sistem") &&
-                    activeReport.status === "Draft" && (
-                      <button
-                        onClick={() => handleReportTransition("Diajukan")}
-                        className="bg-[#4338CA] hover:bg-indigo-800 text-white font-bold px-4 py-2 rounded-lg"
-                      >
-                        Ajukan ke Konsultan Supervisi →
-                      </button>
-                    )}
-                  {(currentRole === "Konsultan Supervisi" || currentRole === "Admin Sistem") &&
-                    activeReport.status === "Diajukan" && (
-                      <button
-                        onClick={() => handleReportTransition("Diperiksa")}
-                        className="bg-sky-600 text-white font-bold px-4 py-2 rounded-lg"
-                      >
-                        Selesai Diperiksa (Teruskan ke PPK) →
-                      </button>
-                    )}
-                  {(currentRole === "PPK" || currentRole === "Admin Sistem") &&
-                    activeReport.status === "Diperiksa" && (
-                      <button
-                        onClick={() => handleReportTransition("Disetujui")}
-                        className="bg-emerald-600 text-white font-bold px-4 py-2 rounded-lg"
-                      >
-                        ✓ Setujui Laporan Minggu ke-{activeReport.week}
-                      </button>
-                    )}
-                </div>
-              </div>
-
-              {totalHpsAmount === 0 && (
-                <div className="bg-amber-50 border border-amber-200 rounded-xl p-3.5 text-xs text-amber-900">
-                  <strong>Volume belum bisa diisi: volume HPS semua item masih kosong (0).</strong> Isi volume di{" "}
                   <button
-                    onClick={() => setActiveTab("master")}
-                    className="bg-white border border-amber-300 font-semibold px-2.5 py-1 rounded ml-1"
+                    onClick={() => handlePrintOfficialReport(activeReport.week)}
+                    className="no-print border border-slate-200 hover:bg-slate-50 px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5"
                   >
-                    Database proyek → Item pekerjaan (HPS)
+                    <Printer className="w-3.5 h-3.5" /> Cetak / PDF
                   </button>
-                  .
                 </div>
-              )}
 
-              <p className="text-xs text-slate-500">
-                Anda masuk sebagai <strong>{currentRole}</strong>. Isian hanya bisa diubah kontraktor saat status Draft.
-              </p>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex gap-1.5 text-xs">
+                    {(["Draft", "Diajukan", "Diperiksa", "Disetujui"] as const).map((st) => (
+                      <span
+                        key={st}
+                        className={`px-3 py-1.5 rounded-lg font-semibold ${
+                          activeReport.status === st
+                            ? "bg-[#4338CA] text-white"
+                            : "bg-slate-100 text-slate-500"
+                        }`}
+                      >
+                        {st}
+                      </span>
+                    ))}
+                  </div>
 
-              <div className="overflow-x-auto border border-slate-200 rounded-xl">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50 text-slate-500 uppercase border-b border-slate-200">
-                    <tr>
-                      <th className="p-3">Kode</th>
-                      <th className="p-3">Segmen</th>
-                      <th className="p-3 text-right">Progres s.d. Minggu Lalu</th>
-                      <th className="p-3 text-center">Item Diisi</th>
-                      <th className="p-3 text-right">Tambahan Minggu Ini</th>
-                      <th className="p-3 text-right">Aksi</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {SEGMENTS.map((seg) => {
-                      const segItems = state.hpsItems.filter((it) => it.segmentCode === seg.code);
-                      const filledSegItems = segItems.filter((it) => it.volume > 0);
-                      const segTotalRp = segItems.reduce((s, it) => s + it.volume * it.unitPrice, 0);
+                  <div className="flex gap-2 text-xs no-print">
+                    {(currentRole === "Kontraktor" || currentRole === "Admin Sistem") &&
+                      activeReport.status === "Draft" && (
+                        <button
+                          onClick={() => handleReportTransition("Diajukan")}
+                          className="bg-[#4338CA] hover:bg-indigo-800 text-white font-bold px-4 py-2 rounded-lg"
+                        >
+                          Ajukan ke Konsultan Supervisi →
+                        </button>
+                      )}
+                    {(currentRole === "Konsultan Supervisi" || currentRole === "Admin Sistem") &&
+                      activeReport.status === "Diajukan" && (
+                        <button
+                          onClick={() => handleReportTransition("Diperiksa")}
+                          className="bg-sky-600 text-white font-bold px-4 py-2 rounded-lg"
+                        >
+                          Selesai Diperiksa (Teruskan ke PPK) →
+                        </button>
+                      )}
+                    {(currentRole === "PPK" || currentRole === "Admin Sistem") &&
+                      activeReport.status === "Diperiksa" && (
+                        <button
+                          onClick={() => handleReportTransition("Disetujui")}
+                          className="bg-emerald-600 text-white font-bold px-4 py-2 rounded-lg"
+                        >
+                          ✓ Setujui Laporan Minggu ke-{activeReport.week}
+                        </button>
+                      )}
+                  </div>
+                </div>
 
-                      let prevRp = 0;
-                      let thisWeekRp = 0;
-                      let inputCount = 0;
+                {totalHpsAmount === 0 && (
+                  <div className="bg-amber-50 border border-amber-200 rounded-xl p-3.5 text-xs text-amber-900">
+                    <strong>Volume belum bisa diisi: volume HPS semua item masih kosong (0).</strong> Isi volume di{" "}
+                    <button
+                      onClick={() => setActiveTab("master")}
+                      className="bg-white border border-amber-300 font-semibold px-2.5 py-1 rounded ml-1"
+                    >
+                      Database proyek → Item pekerjaan (HPS)
+                    </button>
+                    .
+                  </div>
+                )}
 
-                      for (const it of segItems) {
-                        const prevVol = getCumulativeVolumeForItem(it.id, activeReport.week - 1, false);
-                        const currVol = activeReport.volumes[it.id] || 0;
-                        if (currVol > 0) inputCount++;
-                        prevRp += Math.min(it.volume, prevVol) * it.unitPrice;
-                        thisWeekRp += currVol * it.unitPrice;
-                      }
+                <p className="text-xs text-slate-500">
+                  Anda masuk sebagai <strong>{currentRole}</strong>. Isian hanya bisa diubah kontraktor saat status Draft.
+                </p>
 
-                      const prevPct = segTotalRp > 0 ? (prevRp / segTotalRp) * 100 : 0;
-                      const addPct = segTotalRp > 0 ? (thisWeekRp / segTotalRp) * 100 : 0;
+                <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 text-slate-500 uppercase border-b border-slate-200">
+                      <tr>
+                        <th className="p-3">Kode</th>
+                        <th className="p-3">Segmen</th>
+                        <th className="p-3 text-right">Progres s.d. Minggu Lalu</th>
+                        <th className="p-3 text-center">Item Diisi</th>
+                        <th className="p-3 text-right">Tambahan Minggu Ini</th>
+                        <th className="p-3 text-right">Aksi</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {SEGMENTS.map((seg) => {
+                        const segItems = state.hpsItems.filter((it) => it.segmentCode === seg.code);
+                        const filledSegItems = segItems.filter((it) => it.volume > 0);
+                        const segTotalRp = segItems.reduce((s, it) => s + it.volume * it.unitPrice, 0);
 
-                      return (
-                        <React.Fragment key={seg.code}>
-                          <tr className="border-b border-slate-100 hover:bg-slate-50/70">
-                            <td className="p-3 font-semibold text-slate-600">{seg.code}</td>
-                            <td className="p-3 font-medium text-slate-800">{seg.name}</td>
-                            <td className="p-3 text-right">{formatPercent(prevPct)}</td>
-                            <td className="p-3 text-center">
-                              {inputCount}/{filledSegItems.length}
-                            </td>
-                            <td className="p-3 text-right text-emerald-600 font-medium">
-                              +{formatPercent(addPct)}
-                            </td>
-                            <td className="p-3 text-right">
-                              <button
-                                onClick={() =>
-                                  setInspectSegment(inspectSegment === seg.code ? null : seg.code)
-                                }
-                                className="border border-slate-200 hover:bg-white px-3 py-1 rounded-lg font-medium"
-                              >
-                                {inspectSegment === seg.code ? "Tutup item" : "Lihat item"}
-                              </button>
-                            </td>
-                          </tr>
+                        let prevRp = 0;
+                        let thisWeekRp = 0;
+                        let inputCount = 0;
 
-                          {inspectSegment === seg.code && (
-                            <tr>
-                              <td colSpan={6} className="bg-slate-50 p-4 border-b border-slate-200">
-                                <div className="text-xs font-bold mb-2 text-slate-700">
-                                  Daftar Item Segmen {seg.code} · {seg.name}
-                                </div>
-                                <table className="w-full text-xs bg-white border border-slate-200 rounded-lg">
-                                  <thead className="bg-slate-100 text-slate-600">
-                                    <tr>
-                                      <th className="p-2">Kode</th>
-                                      <th className="p-2">Uraian Pekerjaan</th>
-                                      <th className="p-2 text-right">Vol HPS</th>
-                                      <th className="p-2">Sat</th>
-                                      <th className="p-2 text-right">s.d. Minggu Lalu</th>
-                                      <th className="p-2 text-right">Volume Minggu Ini</th>
-                                    </tr>
-                                  </thead>
-                                  <tbody>
-                                    {segItems.map((it) => {
-                                      const prevVol = getCumulativeVolumeForItem(
-                                        it.id,
-                                        activeReport.week - 1,
-                                        false
-                                      );
-                                      const canEdit =
-                                        (currentRole === "Kontraktor" || currentRole === "Admin Sistem") &&
-                                        activeReport.status === "Draft" &&
-                                        it.volume > 0;
-                                      return (
-                                        <tr key={it.id} className="border-t border-slate-100">
-                                          <td className="p-2 font-mono">{it.code}</td>
-                                          <td className="p-2">{it.description}</td>
-                                          <td className="p-2 text-right">{it.volume}</td>
-                                          <td className="p-2">{it.unit}</td>
-                                          <td className="p-2 text-right">{prevVol}</td>
-                                          <td className="p-2 text-right">
-                                            {canEdit ? (
-                                              <input
-                                                type="number"
-                                                step="0.01"
-                                                min="0"
-                                                value={activeReport.volumes[it.id] || ""}
-                                                onChange={(e) =>
-                                                  handleUpdateWeeklyVolume(
-                                                    it.id,
-                                                    Number(e.target.value) || 0
-                                                  )
-                                                }
-                                                className="w-24 border border-slate-300 rounded px-2 py-1 text-right"
-                                              />
-                                            ) : (
-                                              <span className="text-slate-400">
-                                                {it.volume === 0
-                                                  ? "HPS 0"
-                                                  : activeReport.volumes[it.id] || 0}
-                                              </span>
-                                            )}
-                                          </td>
-                                        </tr>
-                                      );
-                                    })}
-                                  </tbody>
-                                </table>
+                        for (const it of segItems) {
+                          const prevVol = getCumulativeVolumeForItem(it.id, activeReport.week - 1, false);
+                          const currVol = activeReport.volumes[it.id] || 0;
+                          if (currVol > 0) inputCount++;
+                          prevRp += Math.min(it.volume, prevVol) * it.unitPrice;
+                          thisWeekRp += currVol * it.unitPrice;
+                        }
+
+                        const prevPct = segTotalRp > 0 ? (prevRp / segTotalRp) * 100 : 0;
+                        const addPct = segTotalRp > 0 ? (thisWeekRp / segTotalRp) * 100 : 0;
+
+                        return (
+                          <React.Fragment key={seg.code}>
+                            <tr className="border-b border-slate-100 hover:bg-slate-50/70">
+                              <td className="p-3 font-semibold text-slate-600">{seg.code}</td>
+                              <td className="p-3 font-medium text-slate-800">{seg.name}</td>
+                              <td className="p-3 text-right">{formatPercent(prevPct)}</td>
+                              <td className="p-3 text-center">
+                                {inputCount}/{filledSegItems.length}
+                              </td>
+                              <td className="p-3 text-right text-emerald-600 font-medium">
+                                +{formatPercent(addPct)}
+                              </td>
+                              <td className="p-3 text-right space-x-1.5 whitespace-nowrap">
+                                <button
+                                  onClick={() =>
+                                    setInspectSegment(inspectSegment === seg.code ? null : seg.code)
+                                  }
+                                  className="border border-slate-200 hover:bg-white px-2.5 py-1 rounded-lg font-medium inline-flex items-center gap-1"
+                                >
+                                  <Edit3 className="w-3 h-3" />
+                                  {inspectSegment === seg.code ? "Tutup item" : "Edit item"}
+                                </button>
+                                {canEditWeeklyDraft && inputCount > 0 && (
+                                  <button
+                                    onClick={() => {
+                                      if (
+                                        !confirm(
+                                          `Hapus/kosongkan volume minggu ini pada segmen ${seg.code}?`
+                                        )
+                                      )
+                                        return;
+                                      saveState((prev) => ({
+                                        ...prev,
+                                        weeklyReports: prev.weeklyReports.map((r) => {
+                                          if (r.week !== activeReport.week) return r;
+                                          const nextVols = { ...r.volumes };
+                                          for (const it of segItems) {
+                                            delete nextVols[it.id];
+                                          }
+                                          return { ...r, volumes: nextVols };
+                                        }),
+                                        logs: addLog(
+                                          `mengosongkan isian volume minggu ke-${activeReport.week} segmen ${seg.code}`,
+                                          prev
+                                        ),
+                                      }));
+                                    }}
+                                    className="border border-rose-200 hover:bg-rose-50 text-rose-600 px-2 py-1 rounded-lg font-medium inline-flex items-center gap-1"
+                                  >
+                                    <Trash2 className="w-3 h-3" /> Hapus
+                                  </button>
+                                )}
                               </td>
                             </tr>
-                          )}
-                        </React.Fragment>
-                      );
-                    })}
 
-                    <tr className="bg-slate-50 font-bold text-slate-800 border-t-2 border-slate-200">
-                      <td className="p-3" />
-                      <td className="p-3">Total proyek</td>
-                      <td className="p-3 text-right">{formatPercent(overallRealizationPercent)}</td>
-                      <td className="p-3 text-center">
-                        {Object.values(activeReport.volumes).filter((v) => v > 0).length}
-                      </td>
-                      <td className="p-3 text-right">
-                        +0,000% → {formatPercent(overallRealizationPercent)}
-                      </td>
-                      <td className="p-3 text-right text-[11px] font-normal text-slate-500">
-                        rencana 100,00%
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
+                            {inspectSegment === seg.code && (
+                              <tr>
+                                <td colSpan={6} className="bg-slate-50 p-4 border-b border-slate-200">
+                                  <div className="text-xs font-bold mb-2 text-slate-700">
+                                    Daftar Item Segmen {seg.code} · {seg.name}
+                                  </div>
+                                  <table className="w-full text-xs bg-white border border-slate-200 rounded-lg">
+                                    <thead className="bg-slate-100 text-slate-600">
+                                      <tr>
+                                        <th className="p-2">Kode</th>
+                                        <th className="p-2">Uraian Pekerjaan</th>
+                                        <th className="p-2 text-right">Vol HPS</th>
+                                        <th className="p-2">Sat</th>
+                                        <th className="p-2 text-right">s.d. Minggu Lalu</th>
+                                        <th className="p-2 text-right">Volume Minggu Ini</th>
+                                        {canEditWeeklyDraft && <th className="p-2 text-center">Aksi</th>}
+                                      </tr>
+                                    </thead>
+                                    <tbody>
+                                      {segItems.map((it) => {
+                                        const prevVol = getCumulativeVolumeForItem(
+                                          it.id,
+                                          activeReport.week - 1,
+                                          false
+                                        );
+                                        const canEdit = canEditWeeklyDraft && it.volume > 0;
+                                        const currVal = activeReport.volumes[it.id] || 0;
+                                        return (
+                                          <tr key={it.id} className="border-t border-slate-100">
+                                            <td className="p-2 font-mono">{it.code}</td>
+                                            <td className="p-2">{it.description}</td>
+                                            <td className="p-2 text-right">{it.volume}</td>
+                                            <td className="p-2">{it.unit}</td>
+                                            <td className="p-2 text-right">{prevVol}</td>
+                                            <td className="p-2 text-right">
+                                              {canEdit ? (
+                                                <input
+                                                  type="number"
+                                                  step="0.01"
+                                                  min="0"
+                                                  value={activeReport.volumes[it.id] || ""}
+                                                  onChange={(e) =>
+                                                    handleUpdateWeeklyVolume(
+                                                      it.id,
+                                                      Number(e.target.value) || 0
+                                                    )
+                                                  }
+                                                  className="w-24 border border-slate-300 rounded px-2 py-1 text-right"
+                                                />
+                                              ) : (
+                                                <span className="text-slate-400">
+                                                  {it.volume === 0 ? "HPS 0" : currVal}
+                                                </span>
+                                              )}
+                                            </td>
+                                            {canEditWeeklyDraft && (
+                                              <td className="p-2 text-center">
+                                                {currVal > 0 && (
+                                                  <button
+                                                    onClick={() =>
+                                                      handleUpdateWeeklyVolume(it.id, 0)
+                                                    }
+                                                    className="text-rose-600 hover:bg-rose-50 border border-rose-200 px-2 py-0.5 rounded font-medium inline-flex items-center gap-1"
+                                                  >
+                                                    <Trash2 className="w-3 h-3" /> Hapus
+                                                  </button>
+                                                )}
+                                              </td>
+                                            )}
+                                          </tr>
+                                        );
+                                      })}
+                                    </tbody>
+                                  </table>
+                                </td>
+                              </tr>
+                            )}
+                          </React.Fragment>
+                        );
+                      })}
 
-              <div className="pt-2">
-                <h3 className="font-bold text-sm text-slate-800">Riwayat persetujuan</h3>
-                <ul className="list-disc list-inside text-xs text-slate-500 mt-1">
-                  {approvedWeeks.length === 0 ? (
-                    <li>Belum ada.</li>
-                  ) : (
-                    approvedWeeks.map((w) => (
-                      <li key={w.week}>Minggu ke-{w.week} telah disetujui oleh PPK.</li>
-                    ))
-                  )}
-                </ul>
+                      <tr className="bg-slate-50 font-bold text-slate-800 border-t-2 border-slate-200">
+                        <td className="p-3" />
+                        <td className="p-3">Total proyek</td>
+                        <td className="p-3 text-right">{formatPercent(overallRealizationPercent)}</td>
+                        <td className="p-3 text-center">
+                          {Object.values(activeReport.volumes).filter((v) => v > 0).length}
+                        </td>
+                        <td className="p-3 text-right">
+                          +0,000% → {formatPercent(overallRealizationPercent)}
+                        </td>
+                        <td className="p-3 text-right text-[11px] font-normal text-slate-500">
+                          rencana 100,00%
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="pt-2">
+                  <h3 className="font-bold text-sm text-slate-800">Riwayat persetujuan</h3>
+                  <ul className="list-disc list-inside text-xs text-slate-500 mt-1">
+                    {approvedWeeks.length === 0 ? (
+                      <li>Belum ada.</li>
+                    ) : (
+                      approvedWeeks.map((w) => (
+                        <li key={w.week}>Minggu ke-{w.week} telah disetujui oleh PPK.</li>
+                      ))
+                    )}
+                  </ul>
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* ================= REALISASI FISIK ================= */}
           {activeTab === "fisik" && (
@@ -2924,9 +3202,9 @@ export default function MonitoringNufrepApp() {
                           logs: addLog("mengosongkan semua rencana pencairan termin", prev),
                         }));
                       }}
-                      className="text-xs text-rose-600 border border-rose-200 hover:bg-rose-50 font-semibold px-3 py-1.5 rounded-lg"
+                      className="text-xs text-rose-600 border border-rose-200 hover:bg-rose-50 font-semibold px-3 py-1.5 rounded-lg inline-flex items-center gap-1"
                     >
-                      Kosongkan Semua
+                      <Trash2 className="w-3.5 h-3.5" /> Hapus Semua
                     </button>
                   )}
                 </div>
@@ -3167,7 +3445,7 @@ export default function MonitoringNufrepApp() {
                                       termins: prev.termins.map((x) =>
                                         x.id === t.id ? { ...x, cumulativePercent: nextRp } : x
                                       ),
-                                    }));
+                                    }))
                                   }}
                                   className="w-36 border border-slate-200 focus:border-[#4338CA] rounded px-2 py-1 text-right font-bold text-slate-900"
                                 />
@@ -3189,16 +3467,20 @@ export default function MonitoringNufrepApp() {
                             {canEditBudget && (
                               <td className="p-2 text-center">
                                 <button
-                                  onClick={() =>
+                                  onClick={() => {
+                                    if (!confirm(`Hapus tahap pencairan ${t.stageName}?`)) return;
                                     saveState((prev) => ({
                                       ...prev,
                                       termins: prev.termins.filter((x) => x.id !== t.id),
-                                      logs: addLog(`menghapus tahap pencairan ${t.stageName}`, prev),
-                                    }))
-                                  }
-                                  className="text-rose-600 hover:bg-rose-50 border border-rose-200 px-2.5 py-1 rounded font-medium"
+                                      logs: addLog(
+                                        `menghapus tahap pencairan ${t.stageName}`,
+                                        prev
+                                      ),
+                                    }));
+                                  }}
+                                  className="text-rose-600 hover:bg-rose-50 border border-rose-200 px-2.5 py-1 rounded font-medium inline-flex items-center gap-1"
                                 >
-                                  Hapus
+                                  <Trash2 className="w-3 h-3" /> Hapus
                                 </button>
                               </td>
                             )}
@@ -3314,7 +3596,7 @@ export default function MonitoringNufrepApp() {
                       <th className="p-3">Peran</th>
                       <th className="p-3">Hak Akses</th>
                       <th className="p-3">Kontak Notifikasi</th>
-                      <th className="p-3">Akun</th>
+                      <th className="p-3 text-right">Aksi</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -3327,8 +3609,16 @@ export default function MonitoringNufrepApp() {
                         "Admin Sistem": "Kelola akun dan peran, lihat semua",
                       };
                       const canEditUser = currentRole === "Admin Sistem" || currentRole === "PPK";
+                      const isRowEditing = editingUserId === u.id;
+                      const isSelf = u.username === currentUserRecord?.username;
+
                       return (
-                        <tr key={u.id} className="border-b border-slate-100">
+                        <tr
+                          key={u.id}
+                          className={`border-b border-slate-100 ${
+                            isRowEditing ? "bg-indigo-50/40" : ""
+                          }`}
+                        >
                           <td className="p-3">
                             {canEditUser ? (
                               <input
@@ -3343,7 +3633,7 @@ export default function MonitoringNufrepApp() {
                                     ),
                                   }));
                                 }}
-                                className="w-full min-w-[200px] bg-slate-50 border border-slate-200 focus:bg-white focus:border-[#4338CA] rounded-lg px-2.5 py-1.5 font-semibold text-slate-800"
+                                className="w-full min-w-[180px] bg-slate-50 border border-slate-200 focus:bg-white focus:border-[#4338CA] rounded-lg px-2.5 py-1.5 font-semibold text-slate-800"
                               />
                             ) : (
                               <span className="font-semibold text-slate-800">{u.name}</span>
@@ -3358,7 +3648,13 @@ export default function MonitoringNufrepApp() {
                                 const r = e.target.value as UserRole;
                                 saveState((prev) => ({
                                   ...prev,
-                                  users: prev.users.map((x) => (x.id === u.id ? { ...x, role: r } : x)),
+                                  users: prev.users.map((x) =>
+                                    x.id === u.id ? { ...x, role: r } : x
+                                  ),
+                                  logs: addLog(
+                                    `mengubah peran pengguna ${u.username} menjadi ${r}`,
+                                    prev
+                                  ),
                                 }));
                               }}
                               className="border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white font-medium"
@@ -3403,19 +3699,52 @@ export default function MonitoringNufrepApp() {
                               className="w-full border border-slate-200 rounded px-2.5 py-1 text-xs"
                             />
                           </td>
-                          <td className="p-3">
+                          <td className="p-3 text-right whitespace-nowrap space-x-1.5">
+                            {canEditUser && (
+                              <button
+                                onClick={() =>
+                                  setEditingUserId(isRowEditing ? null : u.id)
+                                }
+                                className={`border px-2.5 py-1.5 rounded-lg font-medium inline-flex items-center gap-1 ${
+                                  isRowEditing
+                                    ? "bg-[#4338CA] text-white border-[#4338CA]"
+                                    : "border-slate-200 hover:bg-slate-50 text-slate-700"
+                                }`}
+                              >
+                                <Edit3 className="w-3 h-3" />
+                                {isRowEditing ? "Selesai" : "Edit"}
+                              </button>
+                            )}
                             <button
                               onClick={() =>
                                 alert(
                                   `Pengaturan kata sandi untuk ${u.username} dikelola melalui Supabase Authentication.`
                                 )
                               }
-                              className="border border-slate-200 hover:bg-slate-50 px-3 py-1.5 rounded-lg font-medium"
+                              className="border border-slate-200 hover:bg-slate-50 px-2.5 py-1.5 rounded-lg font-medium"
                             >
-                              {u.username === currentUserRecord?.username
-                                ? "Ganti password saya"
-                                : "Reset password"}
+                              {isSelf ? "Ganti password" : "Reset password"}
                             </button>
+                            {canEditUser && !isSelf && state.users.length > 1 && (
+                              <button
+                                onClick={() => {
+                                  if (!confirm(`Hapus pengguna ${u.name} (${u.username}) dari daftar?`))
+                                    return;
+                                  saveState((prev) => ({
+                                    ...prev,
+                                    users: prev.users.filter((x) => x.id !== u.id),
+                                    logs: addLog(
+                                      `menghapus pengguna ${u.name} (${u.username})`,
+                                      prev
+                                    ),
+                                  }));
+                                  if (editingUserId === u.id) setEditingUserId(null);
+                                }}
+                                className="border border-rose-200 hover:bg-rose-50 text-rose-600 px-2.5 py-1.5 rounded-lg font-medium inline-flex items-center gap-1"
+                              >
+                                <Trash2 className="w-3 h-3" /> Hapus
+                              </button>
+                            )}
                           </td>
                         </tr>
                       );
@@ -3662,23 +3991,41 @@ export default function MonitoringNufrepApp() {
                   className="w-full border border-slate-300 rounded-lg p-3 text-xs font-mono"
                 />
 
-                <button
-                  onClick={() => {
-                    const parsed = planText
-                      .split(/\r?\n|,/)
-                      .map((s) => Number(s.trim().replace(",", ".")))
-                      .filter((n) => !isNaN(n));
-                    saveState((prev) => ({
-                      ...prev,
-                      planCurve: parsed,
-                      logs: addLog(`memperbarui jadwal rencana (${parsed.length} minggu)`, prev),
-                    }));
-                    alert("Jadwal rencana (Kurva S) tersimpan!");
-                  }}
-                  className="bg-[#4338CA] hover:bg-indigo-800 text-white text-xs font-semibold px-4 py-2 rounded-lg"
-                >
-                  Simpan jadwal rencana
-                </button>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    onClick={() => {
+                      const parsed = planText
+                        .split(/\r?\n|,/)
+                        .map((s) => Number(s.trim().replace(",", ".")))
+                        .filter((n) => !isNaN(n));
+                      saveState((prev) => ({
+                        ...prev,
+                        planCurve: parsed,
+                        logs: addLog(`memperbarui jadwal rencana (${parsed.length} minggu)`, prev),
+                      }));
+                      alert("Jadwal rencana (Kurva S) tersimpan!");
+                    }}
+                    className="bg-[#4338CA] hover:bg-indigo-800 text-white text-xs font-semibold px-4 py-2 rounded-lg"
+                  >
+                    Simpan jadwal rencana
+                  </button>
+                  {state.planCurve.length > 0 && (
+                    <button
+                      onClick={() => {
+                        if (!confirm("Hapus jadwal rencana (Kurva S)?")) return;
+                        setPlanText("");
+                        saveState((prev) => ({
+                          ...prev,
+                          planCurve: [],
+                          logs: addLog("menghapus jadwal rencana (Kurva S)", prev),
+                        }));
+                      }}
+                      className="border border-rose-200 hover:bg-rose-50 text-rose-600 text-xs font-semibold px-3.5 py-2 rounded-lg inline-flex items-center gap-1"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> Hapus jadwal rencana
+                    </button>
+                  )}
+                </div>
               </div>
 
               {/* 3. Item Pekerjaan (HPS) */}
@@ -3723,6 +4070,26 @@ export default function MonitoringNufrepApp() {
                         </>
                       )}
                     </button>
+                    {filledHpsCount > 0 && (
+                      <button
+                        onClick={() => {
+                          if (!confirm("Hapus/reset seluruh volume & harga satuan item HPS menjadi 0?"))
+                            return;
+                          saveState((prev) => ({
+                            ...prev,
+                            hpsItems: prev.hpsItems.map((x) => ({
+                              ...x,
+                              volume: 0,
+                              unitPrice: 0,
+                            })),
+                            logs: addLog("mereset/menghapus seluruh volume & harga satuan HPS", prev),
+                          }));
+                        }}
+                        className="border border-rose-200 hover:bg-rose-50 text-rose-600 px-3 py-1.5 rounded-lg font-semibold inline-flex items-center gap-1"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" /> Reset HPS
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -3745,6 +4112,7 @@ export default function MonitoringNufrepApp() {
                         <th className="p-2.5 text-right">Harga Satuan (Rp)</th>
                         <th className="p-2.5 text-right">Jumlah (Rp)</th>
                         <th className="p-2.5">AHSP</th>
+                        <th className="p-2.5 text-center">Aksi</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -3756,58 +4124,88 @@ export default function MonitoringNufrepApp() {
                             it.description.toLowerCase().includes(hpsSearch.toLowerCase()) ||
                             (it.ahsp || "").toLowerCase().includes(hpsSearch.toLowerCase())
                         )
-                        .map((it) => (
-                          <tr key={it.id} className="border-b border-slate-100 hover:bg-slate-50">
-                            <td className="p-2.5 font-mono font-semibold">{it.code}</td>
-                            <td className="p-2.5">{it.description}</td>
-                            <td className="p-2.5">{it.unit}</td>
-                            <td className="p-2.5 text-right">
-                              {editingHps ? (
-                                <input
-                                  type="number"
-                                  step="0.01"
-                                  value={it.volume || ""}
-                                  onChange={(e) => {
-                                    const v = Number(e.target.value) || 0;
-                                    saveState((prev) => ({
-                                      ...prev,
-                                      hpsItems: prev.hpsItems.map((x) =>
-                                        x.id === it.id ? { ...x, volume: v } : x
-                                      ),
-                                    }));
-                                  }}
-                                  className="w-24 border border-slate-300 rounded px-2 py-1 text-right"
-                                />
-                              ) : (
-                                it.volume
-                              )}
-                            </td>
-                            <td className="p-2.5 text-right">
-                              {editingHps ? (
-                                <input
-                                  type="number"
-                                  value={it.unitPrice || ""}
-                                  onChange={(e) => {
-                                    const p = Number(e.target.value) || 0;
-                                    saveState((prev) => ({
-                                      ...prev,
-                                      hpsItems: prev.hpsItems.map((x) =>
-                                        x.id === it.id ? { ...x, unitPrice: p } : x
-                                      ),
-                                    }));
-                                  }}
-                                  className="w-32 border border-slate-300 rounded px-2 py-1 text-right"
-                                />
-                              ) : (
-                                formatRupiah(it.unitPrice)
-                              )}
-                            </td>
-                            <td className="p-2.5 text-right font-semibold">
-                              {formatRupiah(it.volume * it.unitPrice)}
-                            </td>
-                            <td className="p-2.5 text-slate-400">{it.ahsp || "-"}</td>
-                          </tr>
-                        ))}
+                        .map((it) => {
+                          const hasValues = it.volume > 0 || it.unitPrice > 0;
+                          return (
+                            <tr key={it.id} className="border-b border-slate-100 hover:bg-slate-50">
+                              <td className="p-2.5 font-mono font-semibold">{it.code}</td>
+                              <td className="p-2.5">{it.description}</td>
+                              <td className="p-2.5">{it.unit}</td>
+                              <td className="p-2.5 text-right">
+                                {editingHps ? (
+                                  <input
+                                    type="number"
+                                    step="0.01"
+                                    value={it.volume || ""}
+                                    onChange={(e) => {
+                                      const v = Number(e.target.value) || 0;
+                                      saveState((prev) => ({
+                                        ...prev,
+                                        hpsItems: prev.hpsItems.map((x) =>
+                                          x.id === it.id ? { ...x, volume: v } : x
+                                        ),
+                                      }));
+                                    }}
+                                    className="w-24 border border-slate-300 rounded px-2 py-1 text-right"
+                                  />
+                                ) : (
+                                  it.volume
+                                )}
+                              </td>
+                              <td className="p-2.5 text-right">
+                                {editingHps ? (
+                                  <input
+                                    type="number"
+                                    value={it.unitPrice || ""}
+                                    onChange={(e) => {
+                                      const p = Number(e.target.value) || 0;
+                                      saveState((prev) => ({
+                                        ...prev,
+                                        hpsItems: prev.hpsItems.map((x) =>
+                                          x.id === it.id ? { ...x, unitPrice: p } : x
+                                        ),
+                                      }));
+                                    }}
+                                    className="w-32 border border-slate-300 rounded px-2 py-1 text-right"
+                                  />
+                                ) : (
+                                  formatRupiah(it.unitPrice)
+                                )}
+                              </td>
+                              <td className="p-2.5 text-right font-semibold">
+                                {formatRupiah(it.volume * it.unitPrice)}
+                              </td>
+                              <td className="p-2.5 text-slate-400">{it.ahsp || "-"}</td>
+                              <td className="p-2.5 text-center whitespace-nowrap">
+                                <button
+                                  onClick={() => setEditingHps(true)}
+                                  className="border border-slate-200 hover:bg-white text-slate-700 px-2 py-1 rounded font-medium inline-flex items-center gap-1 mr-1"
+                                >
+                                  <Edit3 className="w-3 h-3" /> Edit
+                                </button>
+                                {hasValues && (
+                                  <button
+                                    onClick={() => {
+                                      saveState((prev) => ({
+                                        ...prev,
+                                        hpsItems: prev.hpsItems.map((x) =>
+                                          x.id === it.id ? { ...x, volume: 0, unitPrice: 0 } : x
+                                        ),
+                                        logs: addLog(
+                                          `menghapus volume & harga item HPS ${it.code}`,
+                                          prev
+                                        ),
+                                      }));
+                                    }}
+                                    className="border border-rose-200 hover:bg-rose-50 text-rose-600 px-2 py-1 rounded font-medium inline-flex items-center gap-1"
+                                  >
+                                    <Trash2 className="w-3 h-3" /> Hapus
+                                  </button>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
                     </tbody>
                   </table>
                 </div>
