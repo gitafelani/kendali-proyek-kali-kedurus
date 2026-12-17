@@ -3608,7 +3608,7 @@ export default function MonitoringNufrepApp() {
                         Pimpinan: "Lihat semua",
                         "Admin Sistem": "Kelola akun dan peran, lihat semua",
                       };
-                      const canEditUser = currentRole === "Admin Sistem" || currentRole === "PPK";
+                      const canEditUser = currentRole === "Admin Sistem";
                       const isRowEditing = editingUserId === u.id;
                       const isSelf = u.username === currentUserRecord?.username;
 
