@@ -324,6 +324,9 @@ export default function MonitoringNufrepApp() {
             };
             setState(merged);
             setPlanText(merged.planCurve.join("\n"));
+            const latestWeek =
+              merged.weeklyReports[merged.weeklyReports.length - 1]?.week || 1;
+            setSelectedWeek(latestWeek);
             setIsConnected(true);
             setLoaded(true);
             return;
@@ -703,7 +706,6 @@ export default function MonitoringNufrepApp() {
 
           if (!code && !desc) continue;
 
-          // Abaikan baris subtotal / header bagian / baris acuan bertanda * dari Excel
           const upperDesc = desc.toUpperCase();
           if (
             upperDesc.startsWith("SUB - TOTAL") ||
@@ -1225,9 +1227,39 @@ export default function MonitoringNufrepApp() {
     printWindow.document.close();
   };
 
+  const sortedWeeklyReports = useMemo(
+    () => [...state.weeklyReports].sort((a, b) => a.week - b.week),
+    [state.weeklyReports]
+  );
+
   const activeReport =
-    state.weeklyReports.find((r) => r.week === selectedWeek) ||
-    state.weeklyReports[state.weeklyReports.length - 1];
+    sortedWeeklyReports.find((r) => r.week === selectedWeek) ||
+    sortedWeeklyReports[sortedWeeklyReports.length - 1];
+
+  const handleAddWeeklyReport = () => {
+    const maxWeek = sortedWeeklyReports.reduce(
+      (max, r) => Math.max(max, r.week),
+      0
+    );
+    const nextWeekNum = maxWeek + 1;
+
+    saveState((prev) => {
+      if (prev.weeklyReports.some((r) => r.week === nextWeekNum)) {
+        return prev;
+      }
+      return {
+        ...prev,
+        weeklyReports: [
+          ...prev.weeklyReports,
+          { week: nextWeekNum, status: "Draft", volumes: {} },
+        ].sort((a, b) => a.week - b.week),
+        logs: addLog(`menambahkan laporan mingguan ke-${nextWeekNum}`, prev),
+      };
+    });
+
+    setSelectedWeek(nextWeekNum);
+    setInspectSegment(null);
+  };
 
   const handleReportTransition = (
     nextStatus: "Draft" | "Diajukan" | "Diperiksa" | "Disetujui"
@@ -1247,7 +1279,7 @@ export default function MonitoringNufrepApp() {
       return {
         ...prev,
         hpsLocked: nextHpsLocked,
-        weeklyReports: updatedReports,
+        weeklyReports: updatedReports.sort((a, b) => a.week - b.week),
         logs: addLog(
           `mengubah status laporan minggu ke-${activeReport.week} menjadi ${nextStatus}`,
           prev
@@ -2257,6 +2289,10 @@ export default function MonitoringNufrepApp() {
             const canEditWeeklyDraft =
               (currentRole === "Kontraktor" || currentRole === "Admin Sistem") &&
               activeReport.status === "Draft";
+            const canAddWeek =
+              currentRole === "Kontraktor" ||
+              currentRole === "Admin Sistem" ||
+              currentRole === "PPK";
 
             return (
               <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-200/80 space-y-4">
@@ -2267,15 +2303,26 @@ export default function MonitoringNufrepApp() {
                     </h2>
                     <select
                       value={selectedWeek}
-                      onChange={(e) => setSelectedWeek(Number(e.target.value))}
+                      onChange={(e) => {
+                        setSelectedWeek(Number(e.target.value));
+                        setInspectSegment(null);
+                      }}
                       className="border border-slate-300 rounded-lg px-2.5 py-1 text-xs bg-white"
                     >
-                      {state.weeklyReports.map((r) => (
+                      {sortedWeeklyReports.map((r) => (
                         <option key={r.week} value={r.week}>
                           Minggu ke-{r.week} ({r.status})
                         </option>
                       ))}
                     </select>
+                    {canAddWeek && (
+                      <button
+                        onClick={handleAddWeeklyReport}
+                        className="no-print bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 text-[#4338CA] px-2.5 py-1 rounded-lg text-xs font-semibold inline-flex items-center gap-1"
+                      >
+                        <Plus className="w-3.5 h-3.5" /> Tambah minggu
+                      </button>
+                    )}
                     {canEditWeeklyDraft && state.weeklyReports.length > 1 && (
                       <button
                         onClick={() => {
