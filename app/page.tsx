@@ -30,6 +30,7 @@ import {
   UserRole,
   IssueReport,
   TerminPlan,
+  WeeklyReport,
 } from "@/lib/types";
 import { supabase, isSupabaseConfigured } from "@/lib/supabase";
 import CurveChart from "@/components/CurveChart";
@@ -1242,6 +1243,11 @@ export default function MonitoringNufrepApp() {
       0
     );
     const nextWeekNum = maxWeek + 1;
+    const nextReport: WeeklyReport = {
+      week: nextWeekNum,
+      status: "Draft",
+      volumes: {},
+    };
 
     saveState((prev) => {
       if (prev.weeklyReports.some((r) => r.week === nextWeekNum)) {
@@ -1249,10 +1255,9 @@ export default function MonitoringNufrepApp() {
       }
       return {
         ...prev,
-        weeklyReports: [
-          ...prev.weeklyReports,
-          { week: nextWeekNum, status: "Draft", volumes: {} },
-        ].sort((a, b) => a.week - b.week),
+        weeklyReports: [...prev.weeklyReports, nextReport].sort(
+          (a, b) => a.week - b.week
+        ),
         logs: addLog(`menambahkan laporan mingguan ke-${nextWeekNum}`, prev),
       };
     });
@@ -1273,7 +1278,12 @@ export default function MonitoringNufrepApp() {
         nextHpsLocked = true;
         const nextWeekNum = activeReport.week + 1;
         if (!updatedReports.some((r) => r.week === nextWeekNum)) {
-          updatedReports.push({ week: nextWeekNum, status: "Draft", volumes: {} });
+          const nextReport: WeeklyReport = {
+            week: nextWeekNum,
+            status: "Draft",
+            volumes: {},
+          };
+          updatedReports.push(nextReport);
         }
       }
       return {
