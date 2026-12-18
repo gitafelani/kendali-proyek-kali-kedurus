@@ -771,6 +771,7 @@ export default function MonitoringNufrepApp() {
               unit: unit || "Ls",
               volume: vol,
               unitPrice: price,
+              ahsp: "",
             });
           }
         }
@@ -3834,6 +3835,7 @@ export default function MonitoringNufrepApp() {
                               unit: newItemDraft.unit.trim() || "Ls",
                               volume: cleanVol,
                               unitPrice: cleanPrice,
+                              ahsp: "",
                             };
                             saveState((prev) => ({
                               ...prev,
