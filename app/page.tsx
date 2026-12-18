@@ -39,12 +39,12 @@ type MenuTab =
   | "kendala"
   | "mingguan"
   | "fisik"
-  | "prognosis"
+  | "anggaran"
   | "rekap"
   | "pengguna"
-  | "master";
+  | "database";
 
-type MasterSubTab = "info" | "plan" | "boq";
+type DatabaseSubTab = "info" | "plan" | "items";
 
 type SegmentStatusLabel =
   | "Belum mulai"
@@ -158,16 +158,15 @@ function getBreadcrumbLabel(tab: MenuTab): string {
     kendala: "Laporan kendala",
     mingguan: "Progres mingguan",
     fisik: "Realisasi fisik",
-    prognosis: "Proyeksi anggaran",
+    anggaran: "Proyeksi anggaran",
     rekap: "Rekapitulasi & Log aktivitas",
     pengguna: "Daftar pengguna",
-    master: "Database proyek",
+    database: "Database proyek",
   };
   return map[tab];
 }
 
 export default function MonitoringNufrepApp() {
-  // Auth states
   const [authChecking, setAuthChecking] = useState(true);
   const [sessionEmail, setSessionEmail] = useState<string | null>(null);
   const [loginInput, setLoginInput] = useState("");
@@ -175,7 +174,6 @@ export default function MonitoringNufrepApp() {
   const [loginError, setLoginError] = useState("");
   const [loginLoading, setLoginLoading] = useState(false);
 
-  // App state
   const kedurusDefaultState: NufrepAppState = useMemo(
     () => ({
       ...INITIAL_STATE,
@@ -195,24 +193,29 @@ export default function MonitoringNufrepApp() {
   const [isConnected, setIsConnected] = useState(false);
   const [activeTab, setActiveTab] = useState<MenuTab>("dashboard");
 
-  // Filter bar states
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedSegment, setSelectedSegment] = useState("ALL");
   const [selectedStatus, setSelectedStatus] = useState("ALL");
   const [selectedYear, setSelectedYear] = useState("2026-2027");
 
-  // Master data edit states
-  const [masterSubTab, setMasterSubTab] = useState<MasterSubTab>("boq");
+  const [databaseSubTab, setDatabaseSubTab] = useState<DatabaseSubTab>("items");
   const [planText, setPlanText] = useState("");
-  const [editingHps, setEditingHps] = useState(false);
-  const [hpsSearch, setHpsSearch] = useState("");
+  const [editingItems, setEditingItems] = useState(false);
+  const [itemSearch, setItemSearch] = useState("");
+  const [showAddItemForm, setShowAddItemForm] = useState(false);
+  const [newItemDraft, setNewItemDraft] = useState({
+    segmentCode: SEGMENTS[0]?.code || "C.1",
+    code: "",
+    description: "",
+    unit: "m3",
+    volume: 0,
+    unitPrice: 0,
+  });
 
-  // Weekly report states
   const [selectedWeek, setSelectedWeek] = useState<number>(1);
   const [inspectSegment, setInspectSegment] = useState<string | null>(null);
   const [weeklyItemSearch, setWeeklyItemSearch] = useState("");
 
-  // Issue form & edit states
   const [showIssueForm, setShowIssueForm] = useState(false);
   const [editingIssueId, setEditingIssueId] = useState<string | null>(null);
   const [editIssueDraft, setEditIssueDraft] = useState<{
@@ -235,17 +238,14 @@ export default function MonitoringNufrepApp() {
     description: "",
   });
 
-  // User row edit highlight state
   const [editingUserId, setEditingUserId] = useState<string | null>(null);
 
-  // Termin form states
   const [newTermin, setNewTermin] = useState({
     stageName: "Termin 1",
     targetDate: "",
     cumulativePercent: 0,
   });
 
-  // 1. Check Supabase Auth Session
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase) {
       setAuthChecking(false);
@@ -290,7 +290,6 @@ export default function MonitoringNufrepApp() {
     return () => subscription.unsubscribe();
   }, []);
 
-  // 2. Load State from Supabase Cloud
   useEffect(() => {
     if (!sessionEmail) return;
 
@@ -381,7 +380,8 @@ export default function MonitoringNufrepApp() {
   }, [sessionEmail, state.users]);
 
   const currentRole: UserRole = currentUserRecord?.role || "Pimpinan";
-  const currentDisplayName = currentUserRecord?.name || sessionEmail || "Pengguna";
+  const currentDisplayName =
+    currentUserRecord?.name || sessionEmail || "Pengguna";
 
   const saveState = async (updater: (prev: NufrepAppState) => NufrepAppState) => {
     setState((prev) => {
@@ -428,12 +428,11 @@ export default function MonitoringNufrepApp() {
     ];
   };
 
-  // Calculations
-  const totalHpsAmount = useMemo(() => {
+  const totalItemsAmount = useMemo(() => {
     return state.hpsItems.reduce((acc, it) => acc + it.volume * it.unitPrice, 0);
   }, [state.hpsItems]);
 
-  const filledHpsCount = useMemo(() => {
+  const filledItemsCount = useMemo(() => {
     return state.hpsItems.filter((it) => it.volume > 0 && it.unitPrice > 0).length;
   }, [state.hpsItems]);
 
@@ -461,27 +460,27 @@ export default function MonitoringNufrepApp() {
     approvedWeeks.length > 0 ? approvedWeeks[approvedWeeks.length - 1].week : 0;
 
   const overallRealizationPercent = useMemo(() => {
-    if (totalHpsAmount <= 0) return 0;
+    if (totalItemsAmount <= 0) return 0;
     let realizedValue = 0;
     for (const it of state.hpsItems) {
       const cumVol = getCumulativeVolumeForItem(it.id, latestApprovedWeek, false);
       const effectiveVol = Math.min(it.volume, cumVol);
       realizedValue += effectiveVol * it.unitPrice;
     }
-    return (realizedValue / totalHpsAmount) * 100;
-  }, [state.hpsItems, totalHpsAmount, latestApprovedWeek, state.weeklyReports]);
+    return (realizedValue / totalItemsAmount) * 100;
+  }, [state.hpsItems, totalItemsAmount, latestApprovedWeek, state.weeklyReports]);
 
   const actualCurvePoints = useMemo(() => {
-    if (totalHpsAmount <= 0) return [];
+    if (totalItemsAmount <= 0) return [];
     return approvedWeeks.map((rep) => {
       let val = 0;
       for (const it of state.hpsItems) {
         const cumVol = getCumulativeVolumeForItem(it.id, rep.week, false);
         val += Math.min(it.volume, cumVol) * it.unitPrice;
       }
-      return { week: rep.week, percent: (val / totalHpsAmount) * 100 };
+      return { week: rep.week, percent: (val / totalItemsAmount) * 100 };
     });
-  }, [approvedWeeks, state.hpsItems, totalHpsAmount]);
+  }, [approvedWeeks, state.hpsItems, totalItemsAmount]);
 
   const segmentStats = useMemo(() => {
     const planTarget =
@@ -492,7 +491,7 @@ export default function MonitoringNufrepApp() {
     return SEGMENTS.map((seg) => {
       const segItems = state.hpsItems.filter((it) => it.segmentCode === seg.code);
       const segTotalRp = segItems.reduce((s, it) => s + it.volume * it.unitPrice, 0);
-      const weight = totalHpsAmount > 0 ? (segTotalRp / totalHpsAmount) * 100 : 0;
+      const weight = totalItemsAmount > 0 ? (segTotalRp / totalItemsAmount) * 100 : 0;
 
       let segRealizedRp = 0;
       for (const it of segItems) {
@@ -528,7 +527,7 @@ export default function MonitoringNufrepApp() {
   }, [
     state.hpsItems,
     state.planCurve,
-    totalHpsAmount,
+    totalItemsAmount,
     latestApprovedWeek,
     state.issues,
     state.weeklyReports,
@@ -551,7 +550,6 @@ export default function MonitoringNufrepApp() {
     });
   }, [segmentStats, selectedSegment, selectedStatus, searchQuery]);
 
-  // Login Handler
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoginError("");
@@ -561,7 +559,9 @@ export default function MonitoringNufrepApp() {
     }
     setLoginLoading(true);
     const rawInput = loginInput.trim().toLowerCase();
-    const resolvedEmail = rawInput.includes("@") ? rawInput : `${rawInput}@nufrep.local`;
+    const resolvedEmail = rawInput.includes("@")
+      ? rawInput
+      : `${rawInput}@nufrep.local`;
 
     const { data, error } = await supabase.auth.signInWithPassword({
       email: resolvedEmail,
@@ -591,21 +591,41 @@ export default function MonitoringNufrepApp() {
     setLoaded(false);
   };
 
-  // Excel Handlers
-  const handleDownloadHpsTemplate = () => {
+  const parseNumericCell = (val: unknown): number => {
+    if (typeof val === "number") return Number.isFinite(val) ? val : 0;
+    if (val === null || val === undefined) return 0;
+    const cleaned = String(val)
+      .replace(/Rp/gi, "")
+      .replace(/\s+/g, "")
+      .replace(/\.(?=\d{3}(\D|$))/g, "")
+      .replace(",", ".");
+    const num = Number(cleaned);
+    return Number.isFinite(num) ? num : 0;
+  };
+
+  const handleDownloadItemsTemplate = () => {
     const aoa: (string | number | null)[][] = [
-      ["Kode", "Uraian", "Satuan", "Volume", "Harga Satuan (Rp)", "Jumlah (Rp)"],
+      [
+        "Kode",
+        "Bagian",
+        "Uraian Pekerjaan",
+        "Satuan",
+        "Volume",
+        "Harga Satuan (Rp)",
+        "Jumlah (Rp)",
+      ],
     ];
 
     for (const seg of SEGMENTS) {
       const segItems = state.hpsItems.filter((it) => it.segmentCode === seg.code);
       if (segItems.length === 0) continue;
 
-      aoa.push([seg.code, seg.name, null, null, null, null]);
+      aoa.push([seg.code, seg.code, seg.name, null, null, null, null]);
 
       for (const it of segItems) {
         aoa.push([
           it.code,
+          it.segmentCode,
           it.description,
           it.unit,
           it.volume,
@@ -617,36 +637,21 @@ export default function MonitoringNufrepApp() {
 
     const ws = XLSX.utils.aoa_to_sheet(aoa);
     ws["!cols"] = [
+      { wch: 12 },
       { wch: 10 },
-      { wch: 68 },
+      { wch: 64 },
       { wch: 10 },
       { wch: 14 },
       { wch: 20 },
       { wch: 22 },
     ];
 
-    let currentRow = 2;
-    for (const seg of SEGMENTS) {
-      const segItems = state.hpsItems.filter((it) => it.segmentCode === seg.code);
-      if (segItems.length === 0) continue;
-      currentRow++;
-      for (const _it of segItems) {
-        const cellRef = `F${currentRow}`;
-        ws[cellRef] = {
-          t: "n",
-          f: `D${currentRow}*E${currentRow}`,
-          v: 0,
-        };
-        currentRow++;
-      }
-    }
-
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "BOQ_Kontrak");
-    XLSX.writeFile(wb, "Template BOQ Kontrak - Kali Kedurus Surabaya.xlsx");
+    XLSX.utils.book_append_sheet(wb, ws, "Item_Pekerjaan");
+    XLSX.writeFile(wb, "Template Item Pekerjaan - Kali Kedurus Surabaya.xlsx");
   };
 
-  const handleImportHpsExcel = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImportItemsExcel = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
@@ -654,37 +659,136 @@ export default function MonitoringNufrepApp() {
       const bstr = evt.target?.result;
       const wb = XLSX.read(bstr, { type: "binary" });
       const ws = wb.Sheets[wb.SheetNames[0]];
-      const data = XLSX.utils.sheet_to_json<Record<string, any>>(ws);
+      const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws);
+
+      const pickValue = (row: Record<string, unknown>, keys: string[]) => {
+        for (const k of keys) {
+          if (
+            row[k] !== undefined &&
+            row[k] !== null &&
+            String(row[k]).trim() !== ""
+          ) {
+            return row[k];
+          }
+        }
+        return undefined;
+      };
+
+      const inferSegment = (code: string, rawSeg?: unknown) => {
+        const segStr = String(rawSeg ?? "").trim();
+        if (SEGMENTS.some((s) => s.code === segStr)) return segStr;
+        const matched = SEGMENTS.find((s) => code.startsWith(s.code));
+        return matched ? matched.code : SEGMENTS[0]?.code || "C.1";
+      };
+
+      let matchedCount = 0;
+      let addedCount = 0;
+      let skippedCount = 0;
 
       saveState((prev) => {
-        const updatedItems = prev.hpsItems.map((it) => {
-          const match = data.find((r) => {
-            const kodeVal = String(r.Kode ?? r.KODE ?? "").trim();
-            const uraianVal = String(r.Uraian ?? r.URAIAN ?? "").trim();
-            return (
-              kodeVal === it.code ||
-              (uraianVal !== "" && uraianVal === it.description)
-            );
-          });
-          if (match) {
-            const rawVol = match.Volume ?? match.VOLUME;
-            const rawPrice =
-              match["Harga Satuan (Rp)"] ?? match.Harga_Satuan ?? match.HARGA_SATUAN;
-            return {
-              ...it,
-              volume: Number(rawVol) || 0,
-              unitPrice: Number(rawPrice) || 0,
-            };
+        const nextItems = [...prev.hpsItems];
+
+        for (const r of rows) {
+          const code = String(
+            pickValue(r, ["Kode", "KODE", "No.", "NO."]) ?? ""
+          ).trim();
+          const desc = String(
+            pickValue(r, [
+              "Uraian Pekerjaan",
+              "Uraian",
+              "URAIAN",
+              "ITEM PEKERJAAN",
+            ]) ?? ""
+          ).trim();
+
+          if (!code && !desc) continue;
+
+          // Abaikan baris subtotal / header bagian / baris acuan bertanda * dari Excel
+          const upperDesc = desc.toUpperCase();
+          if (
+            upperDesc.startsWith("SUB - TOTAL") ||
+            upperDesc.startsWith("SUB TOTAL") ||
+            code === "-" ||
+            code.startsWith("*")
+          ) {
+            skippedCount++;
+            continue;
           }
-          return it;
-        });
+
+          const rawVol = pickValue(r, [
+            "Volume",
+            "VOLUME",
+            "Vol. Kontrak",
+            "Kontrak",
+            "Semula",
+            "Menjadi",
+          ]);
+          const rawPrice = pickValue(r, [
+            "Harga Satuan (Rp)",
+            "Harga Satuan",
+            "HARGA_SATUAN",
+            "Harga",
+          ]);
+
+          const hasNumericInput = rawVol !== undefined || rawPrice !== undefined;
+          const vol = Math.max(0, parseNumericCell(rawVol));
+          const price = Math.max(0, parseNumericCell(rawPrice));
+          const unit = String(
+            pickValue(r, ["Satuan", "SATUAN", "Sat"]) ?? "m3"
+          ).trim();
+          const segmentCode = inferSegment(
+            code,
+            pickValue(r, ["Bagian", "Segment", "segmentCode"])
+          );
+
+          const existingIdx = nextItems.findIndex(
+            (it) =>
+              (code !== "" && it.code.trim() === code) ||
+              (code === "" && desc !== "" && it.description.trim() === desc)
+          );
+
+          if (existingIdx >= 0) {
+            matchedCount++;
+            nextItems[existingIdx] = {
+              ...nextItems[existingIdx],
+              code: code || nextItems[existingIdx].code,
+              segmentCode,
+              description: desc || nextItems[existingIdx].description,
+              unit: unit || nextItems[existingIdx].unit,
+              volume: hasNumericInput ? vol : nextItems[existingIdx].volume,
+              unitPrice:
+                rawPrice !== undefined ? price : nextItems[existingIdx].unitPrice,
+            };
+          } else if (code && desc) {
+            addedCount++;
+            nextItems.push({
+              id: `item-${Date.now()}-${addedCount}-${Math.random()
+                .toString(36)
+                .slice(2, 6)}`,
+              code,
+              segmentCode,
+              description: desc,
+              unit: unit || "Ls",
+              volume: vol,
+              unitPrice: price,
+            });
+          }
+        }
+
         return {
           ...prev,
-          hpsItems: updatedItems,
-          logs: addLog("mengimpor data volume & harga satuan kontrak (BOQ) dari Excel", prev),
+          hpsItems: nextItems,
+          logs: addLog(
+            `mengimpor item pekerjaan dari Excel (${matchedCount} diperbarui, ${addedCount} ditambah, ${skippedCount} dilewati)`,
+            prev
+          ),
         };
       });
-      alert("Data item pekerjaan kontrak (BOQ) berhasil diimpor dari Excel!");
+
+      e.target.value = "";
+      alert(
+        `Impor Excel selesai: ${matchedCount} item diperbarui, ${addedCount} item baru ditambahkan, ${skippedCount} baris header/subtotal dilewati.`
+      );
     };
     reader.readAsBinaryString(file);
   };
@@ -746,7 +850,6 @@ export default function MonitoringNufrepApp() {
     reader.readAsBinaryString(file);
   };
 
-  // Export Excel Lengkap (5 Sheet)
   const handleExportAllData = () => {
     const wb = XLSX.utils.book_new();
     const now = new Date();
@@ -759,9 +862,7 @@ export default function MonitoringNufrepApp() {
       minute: "2-digit",
     }).format(now);
 
-    const budgetBase =
-      state.projectInfo.nilaiKontrak > 0 ? state.projectInfo.nilaiKontrak : totalHpsAmount;
-    const realizedRpTotal = (overallRealizationPercent / 100) * totalHpsAmount;
+    const realizedRpTotal = (overallRealizationPercent / 100) * totalItemsAmount;
     const planAtLatestWeek =
       latestApprovedWeek > 0 && state.planCurve[latestApprovedWeek - 1] !== undefined
         ? state.planCurve[latestApprovedWeek - 1]
@@ -770,14 +871,16 @@ export default function MonitoringNufrepApp() {
     const summaryAoa: (string | number | null)[][] = [
       ["KEMENTERIAN PEKERJAAN UMUM - DIREKTORAT JENDERAL SUMBER DAYA AIR"],
       ["BALAI BESAR WILAYAH SUNGAI BRANTAS · SISTEM MONITORING NUFReP"],
-      [`Dicetak pada: ${exportTimeLabel} WIB oleh ${currentRole} (${currentDisplayName})`],
+      [
+        `Dicetak pada: ${exportTimeLabel} WIB oleh ${currentRole} (${currentDisplayName})`,
+      ],
       [],
       ["A. IDENTITAS PAKET PEKERJAAN", null],
       ["Nama Paket", state.projectInfo.namaPaket],
       ["Nomor Kontrak", state.projectInfo.nomorKontrak || "-"],
       ["Tanggal Kontrak", state.projectInfo.tanggalKontrak || "-"],
       ["Nilai Kontrak (Rp)", state.projectInfo.nilaiKontrak || 0],
-      ["Total Nilai BOQ / Kontrak (Rp)", totalHpsAmount],
+      ["Total Nilai Item Pekerjaan (Rp)", totalItemsAmount],
       ["Kontraktor Pelaksana", state.projectInfo.kontraktorPelaksana || "-"],
       ["Konsultan Supervisi", state.projectInfo.konsultanSupervisi || "-"],
       ["Pejabat Pembuat Komitmen (PPK)", state.projectInfo.ppk || "-"],
@@ -809,7 +912,10 @@ export default function MonitoringNufrepApp() {
           : "Belum dapat dihitung",
       ],
       ["Nilai Pekerjaan Terealisasi (Rp)", Math.round(realizedRpTotal)],
-      ["Sisa Nilai Pekerjaan (Rp)", Math.max(0, Math.round(totalHpsAmount - realizedRpTotal))],
+      [
+        "Sisa Nilai Pekerjaan (Rp)",
+        Math.max(0, Math.round(totalItemsAmount - realizedRpTotal)),
+      ],
       [
         "Total Kendala Aktif (Belum Selesai)",
         state.issues.filter((i) => i.status !== "Selesai").length,
@@ -865,15 +971,15 @@ export default function MonitoringNufrepApp() {
     ];
     XLSX.utils.book_append_sheet(wb, wsSeg, "Rekap_Pekerjaan");
 
-    const hpsAoa: (string | number | null)[][] = [
-      ["DAFTAR KUANTITAS & HARGA (KONTRAK / BOQ) SERTA REALISASI VOLUME"],
+    const itemsAoa: (string | number | null)[][] = [
+      ["DAFTAR ITEM PEKERJAAN SERTA REALISASI VOLUME"],
       [state.projectInfo.namaPaket],
       [],
       [
         "Kode",
         "Uraian Pekerjaan",
         "Satuan",
-        "Vol. Kontrak",
+        "Volume",
         "Harga Satuan (Rp)",
         "Jumlah (Rp)",
         "Vol. Realisasi",
@@ -885,13 +991,24 @@ export default function MonitoringNufrepApp() {
     for (const seg of SEGMENTS) {
       const segItems = state.hpsItems.filter((it) => it.segmentCode === seg.code);
       if (segItems.length === 0) continue;
-      hpsAoa.push([seg.code, seg.name.toUpperCase(), null, null, null, null, null, null, null]);
+      itemsAoa.push([
+        seg.code,
+        seg.name.toUpperCase(),
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+      ]);
 
       for (const it of segItems) {
         const cumVol = getCumulativeVolumeForItem(it.id, latestApprovedWeek, false);
         const sisaVol = Math.max(0, it.volume - cumVol);
-        const itemPct = it.volume > 0 ? Math.min(100, (cumVol / it.volume) * 100) : 0;
-        hpsAoa.push([
+        const itemPct =
+          it.volume > 0 ? Math.min(100, (cumVol / it.volume) * 100) : 0;
+        itemsAoa.push([
           it.code,
           it.description,
           it.unit,
@@ -905,8 +1022,8 @@ export default function MonitoringNufrepApp() {
       }
     }
 
-    const wsHps = XLSX.utils.aoa_to_sheet(hpsAoa);
-    wsHps["!cols"] = [
+    const wsItems = XLSX.utils.aoa_to_sheet(itemsAoa);
+    wsItems["!cols"] = [
       { wch: 11 },
       { wch: 62 },
       { wch: 10 },
@@ -917,7 +1034,12 @@ export default function MonitoringNufrepApp() {
       { wch: 14 },
       { wch: 16 },
     ];
-    XLSX.utils.book_append_sheet(wb, wsHps, "Item_BOQ_Kontrak");
+    XLSX.utils.book_append_sheet(wb, wsItems, "Item_Pekerjaan");
+
+    const budgetBase =
+      state.projectInfo.nilaiKontrak > 0
+        ? state.projectInfo.nilaiKontrak
+        : totalItemsAmount;
 
     const terminAoa: (string | number | null)[][] = [
       ["PROYEKSI ANGGARAN & RENCANA PENCAIRAN TERMIN"],
@@ -981,7 +1103,6 @@ export default function MonitoringNufrepApp() {
     XLSX.writeFile(wb, `Laporan_Monitoring_NUFReP_Kedurus_${dateStamp}.xlsx`);
   };
 
-  // Print Official PDF Report
   const handlePrintOfficialReport = (targetWeekNumber?: number) => {
     const reportWeek =
       typeof targetWeekNumber === "number" ? targetWeekNumber : latestApprovedWeek;
@@ -996,7 +1117,7 @@ export default function MonitoringNufrepApp() {
     const computedSegments = SEGMENTS.map((seg) => {
       const segItems = state.hpsItems.filter((it) => it.segmentCode === seg.code);
       const segTotalRp = segItems.reduce((s, it) => s + it.volume * it.unitPrice, 0);
-      const weight = totalHpsAmount > 0 ? (segTotalRp / totalHpsAmount) * 100 : 0;
+      const weight = totalItemsAmount > 0 ? (segTotalRp / totalItemsAmount) * 100 : 0;
 
       let segRealizedRp = 0;
       for (const it of segItems) {
@@ -1027,7 +1148,7 @@ export default function MonitoringNufrepApp() {
     });
 
     const overallRealPct =
-      totalHpsAmount > 0 ? (totalRealizedRp / totalHpsAmount) * 100 : 0;
+      totalItemsAmount > 0 ? (totalRealizedRp / totalItemsAmount) * 100 : 0;
     const planTarget =
       effectiveWeekForCalc > 0 && state.planCurve[effectiveWeekForCalc - 1] !== undefined
         ? state.planCurve[effectiveWeekForCalc - 1]
@@ -1145,7 +1266,6 @@ export default function MonitoringNufrepApp() {
     }));
   };
 
-  // ---------------- LOGIN SCREEN ----------------
   if (authChecking) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC] text-slate-700 text-sm">
@@ -1259,7 +1379,9 @@ export default function MonitoringNufrepApp() {
     currentPlanTarget !== null ? overallRealizationPercent - currentPlanTarget : null;
 
   const openIssues = state.issues.filter((i) => i.status !== "Selesai");
-  const issueCategoryBreakdown = (["Ancaman", "Gangguan", "Hambatan", "Tantangan"] as const)
+  const issueCategoryBreakdown = (
+    ["Ancaman", "Gangguan", "Hambatan", "Tantangan"] as const
+  )
     .map((cat) => {
       const count = openIssues.filter((i) => i.category === cat).length;
       return count > 0 ? `${count} ${cat}` : null;
@@ -1333,8 +1455,8 @@ export default function MonitoringNufrepApp() {
                 label="Realisasi fisik"
               />
               <SidebarBtn
-                active={activeTab === "prognosis"}
-                onClick={() => setActiveTab("prognosis")}
+                active={activeTab === "anggaran"}
+                onClick={() => setActiveTab("anggaran")}
                 icon={<Wallet className="w-4 h-4" />}
                 label="Proyeksi anggaran"
               />
@@ -1359,8 +1481,8 @@ export default function MonitoringNufrepApp() {
                 label="Daftar pengguna"
               />
               <SidebarBtn
-                active={activeTab === "master"}
-                onClick={() => setActiveTab("master")}
+                active={activeTab === "database"}
+                onClick={() => setActiveTab("database")}
                 icon={<Database className="w-4 h-4" />}
                 label="Database proyek"
               />
@@ -1384,7 +1506,6 @@ export default function MonitoringNufrepApp() {
 
       {/* MAIN CONTENT */}
       <div className="flex-1 flex flex-col min-w-0">
-        {/* TOP FILTER BAR */}
         <header className="bg-white text-slate-800 px-4 py-3 flex flex-wrap items-center gap-2.5 border-b border-slate-200 no-print">
           <span className="text-xs font-semibold text-slate-500 mr-1">Filter</span>
           <select className="bg-slate-50 border border-slate-200 text-slate-800 text-xs font-medium rounded-lg px-3 py-2 max-w-[220px] truncate">
@@ -1448,7 +1569,6 @@ export default function MonitoringNufrepApp() {
           </button>
         </header>
 
-        {/* BREADCRUMB & STATUS */}
         <div className="px-6 pt-4 pb-2 flex flex-wrap items-center justify-between gap-2">
           <div>
             <div className="text-xs text-slate-500">
@@ -1479,9 +1599,7 @@ export default function MonitoringNufrepApp() {
           </button>
         </div>
 
-        {/* PAGE VIEWPORT */}
         <main className="p-6 pt-2 space-y-5 flex-1">
-          {/* ================= DASHBOARD MODERN & SIMPLE ================= */}
           {activeTab === "dashboard" && (
             <>
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1504,7 +1622,7 @@ export default function MonitoringNufrepApp() {
                     <Plus className="w-3.5 h-3.5" /> Progres Mingguan
                   </button>
                   <button
-                    onClick={() => setActiveTab("master")}
+                    onClick={() => setActiveTab("database")}
                     className="bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold px-4 py-2.5 rounded-lg shadow-sm flex items-center gap-1.5 transition"
                   >
                     <Database className="w-3.5 h-3.5" /> Database Proyek
@@ -1632,7 +1750,8 @@ export default function MonitoringNufrepApp() {
                       </div>
                       <div className="flex flex-wrap gap-2 text-xs">
                         <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-medium">
-                          Aman: {segmentStats.filter((s) => s.statusLabel === "Aman").length}
+                          Aman:{" "}
+                          {segmentStats.filter((s) => s.statusLabel === "Aman").length}
                         </span>
                         <span className="px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200 font-medium">
                           Perlu Perhatian:{" "}
@@ -1777,7 +1896,6 @@ export default function MonitoringNufrepApp() {
             </>
           )}
 
-          {/* ================= LAPORAN KENDALA ================= */}
           {activeTab === "kendala" && (
             <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-200/80 space-y-4">
               <div className="flex flex-wrap justify-between items-center gap-2">
@@ -2134,7 +2252,6 @@ export default function MonitoringNufrepApp() {
             </div>
           )}
 
-          {/* ================= PROGRES MINGGUAN (SIMPEL, ADA SISA & CARI ITEM) ================= */}
           {activeTab === "mingguan" && (() => {
             const canEditWeeklyDraft =
               (currentRole === "Kontraktor" || currentRole === "Admin Sistem") &&
@@ -2161,9 +2278,7 @@ export default function MonitoringNufrepApp() {
                     {canEditWeeklyDraft && state.weeklyReports.length > 1 && (
                       <button
                         onClick={() => {
-                          if (
-                            !confirm(`Hapus laporan minggu ke-${activeReport.week}?`)
-                          )
+                          if (!confirm(`Hapus laporan minggu ke-${activeReport.week}?`))
                             return;
                           const remaining = state.weeklyReports.filter(
                             (r) => r.week !== activeReport.week
@@ -2382,7 +2497,8 @@ export default function MonitoringNufrepApp() {
                                 >
                                   <div className="flex flex-wrap items-center justify-between gap-2">
                                     <div className="text-xs font-bold text-slate-700">
-                                      Daftar Item {seg.code} · {seg.name} ({searchedSegItems.length} item)
+                                      Daftar Item {seg.code} · {seg.name} (
+                                      {searchedSegItems.length} item)
                                     </div>
                                     <div className="relative w-full sm:w-72">
                                       <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
@@ -2405,10 +2521,12 @@ export default function MonitoringNufrepApp() {
                                           <th className="p-2.5">Kode</th>
                                           <th className="p-2.5">Uraian Pekerjaan</th>
                                           <th className="p-2.5">Sat</th>
-                                          <th className="p-2.5 text-right">Vol. Kontrak</th>
+                                          <th className="p-2.5 text-right">Volume</th>
                                           <th className="p-2.5 text-right">s.d. Lalu</th>
                                           <th className="p-2.5 text-right">Sisa Volume</th>
-                                          <th className="p-2.5 text-right">Volume Minggu Ini</th>
+                                          <th className="p-2.5 text-right">
+                                            Volume Minggu Ini
+                                          </th>
                                           {canEditWeeklyDraft && (
                                             <th className="p-2.5 text-center">Aksi</th>
                                           )}
@@ -2559,7 +2677,6 @@ export default function MonitoringNufrepApp() {
             );
           })()}
 
-          {/* ================= REALISASI FISIK (RINGKAS & OTOMATIS) ================= */}
           {activeTab === "fisik" && (
             <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-200/80 space-y-4">
               <div>
@@ -2567,7 +2684,7 @@ export default function MonitoringNufrepApp() {
                   Realisasi fisik per bagian pekerjaan
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Otomatis terhitung dari volume kontrak di <strong>Database proyek</strong> dan laporan mingguan yang telah disetujui PPK.
+                  Otomatis terhitung dari volume di <strong>Database proyek</strong> dan laporan mingguan yang telah disetujui PPK.
                 </p>
               </div>
 
@@ -2657,15 +2774,14 @@ export default function MonitoringNufrepApp() {
             </div>
           )}
 
-          {/* ================= PROYEKSI ANGGARAN ================= */}
-          {activeTab === "prognosis" && (() => {
+          {activeTab === "anggaran" && (() => {
             const canEditBudget =
               currentRole === "PPK" || currentRole === "Admin Sistem";
 
             const contractBudget =
               state.projectInfo.nilaiKontrak > 0
                 ? state.projectInfo.nilaiKontrak
-                : totalHpsAmount;
+                : totalItemsAmount;
             const realizedBudget =
               (overallRealizationPercent / 100) * contractBudget;
             const remainingBudget = Math.max(0, contractBudget - realizedBudget);
@@ -2932,7 +3048,6 @@ export default function MonitoringNufrepApp() {
             );
           })()}
 
-          {/* ================= REKAPITULASI & LOG AKTIVITAS ================= */}
           {activeTab === "rekap" && (
             <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-200/80 space-y-6">
               <div className="flex flex-wrap justify-between items-center gap-2">
@@ -2989,7 +3104,7 @@ export default function MonitoringNufrepApp() {
                       <td className="p-3" colSpan={2}>
                         Total
                       </td>
-                      <td className="p-3 text-right">{formatRupiah(totalHpsAmount)}</td>
+                      <td className="p-3 text-right">{formatRupiah(totalItemsAmount)}</td>
                       <td className="p-3 text-right">100,00%</td>
                       <td className="p-3 text-right">
                         {formatPercent(overallRealizationPercent)}
@@ -3018,7 +3133,6 @@ export default function MonitoringNufrepApp() {
             </div>
           )}
 
-          {/* ================= DAFTAR PENGGUNA ================= */}
           {activeTab === "pengguna" && (
             <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-200/80 space-y-4">
               <div>
@@ -3195,8 +3309,7 @@ export default function MonitoringNufrepApp() {
             </div>
           )}
 
-          {/* ================= DATABASE PROYEK (3 TAB RAPI, TANPA KOLOM AHSP) ================= */}
-          {activeTab === "master" && (
+          {activeTab === "database" && (
             <div className="space-y-4">
               <div className="bg-white rounded-xl p-5 shadow-sm border border-slate-200/80">
                 <div className="flex flex-wrap items-center justify-between gap-3">
@@ -3208,19 +3321,19 @@ export default function MonitoringNufrepApp() {
                   </div>
                   <div className="inline-flex bg-slate-100 p-1 rounded-lg text-xs font-semibold">
                     <button
-                      onClick={() => setMasterSubTab("boq")}
+                      onClick={() => setDatabaseSubTab("items")}
                       className={`px-3.5 py-1.5 rounded-md transition ${
-                        masterSubTab === "boq"
+                        databaseSubTab === "items"
                           ? "bg-white text-[#4338CA] shadow-sm"
                           : "text-slate-600 hover:text-slate-800"
                       }`}
                     >
-                      BOQ / Item Kontrak
+                      Item Pekerjaan
                     </button>
                     <button
-                      onClick={() => setMasterSubTab("plan")}
+                      onClick={() => setDatabaseSubTab("plan")}
                       className={`px-3.5 py-1.5 rounded-md transition ${
-                        masterSubTab === "plan"
+                        databaseSubTab === "plan"
                           ? "bg-white text-[#4338CA] shadow-sm"
                           : "text-slate-600 hover:text-slate-800"
                       }`}
@@ -3228,9 +3341,9 @@ export default function MonitoringNufrepApp() {
                       Jadwal Rencana
                     </button>
                     <button
-                      onClick={() => setMasterSubTab("info")}
+                      onClick={() => setDatabaseSubTab("info")}
                       className={`px-3.5 py-1.5 rounded-md transition ${
-                        masterSubTab === "info"
+                        databaseSubTab === "info"
                           ? "bg-white text-[#4338CA] shadow-sm"
                           : "text-slate-600 hover:text-slate-800"
                       }`}
@@ -3241,8 +3354,7 @@ export default function MonitoringNufrepApp() {
                 </div>
               </div>
 
-              {/* TAB 1: Info Proyek */}
-              {masterSubTab === "info" && (
+              {databaseSubTab === "info" && (
                 <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-200/80 space-y-4">
                   <h3 className="font-bold text-sm text-slate-800">Info proyek</h3>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
@@ -3463,8 +3575,7 @@ export default function MonitoringNufrepApp() {
                 </div>
               )}
 
-              {/* TAB 2: Jadwal Rencana (Kurva S) */}
-              {masterSubTab === "plan" && (
+              {databaseSubTab === "plan" && (
                 <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-200/80 space-y-3">
                   <div className="flex flex-wrap justify-between items-center gap-2">
                     <div>
@@ -3543,23 +3654,28 @@ export default function MonitoringNufrepApp() {
                 </div>
               )}
 
-              {/* TAB 3: Item Pekerjaan (Kontrak / BOQ) */}
-              {masterSubTab === "boq" && (
+              {databaseSubTab === "items" && (
                 <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-200/80 space-y-4">
                   <div className="flex flex-wrap justify-between items-center gap-2">
                     <div>
                       <h3 className="font-bold text-sm text-slate-800">
-                        Item pekerjaan (Kontrak / BOQ) ({state.hpsItems.length} item)
+                        Item pekerjaan ({state.hpsItems.length} item)
                       </h3>
                       <p className="text-xs text-slate-500">
-                        Total nilai kontrak (BOQ):{" "}
-                        <strong>{formatRupiah(totalHpsAmount)}</strong>. Isi volume &amp; harga satuan sesuai dokumen kontrak yang berjalan.
+                        Total nilai item pekerjaan:{" "}
+                        <strong>{formatRupiah(totalItemsAmount)}</strong>. Kode, uraian, satuan, volume, dan harga satuan bisa diubah kapan saja (termasuk saat addendum).
                       </p>
                     </div>
 
                     <div className="flex flex-wrap gap-2 text-xs">
                       <button
-                        onClick={handleDownloadHpsTemplate}
+                        onClick={() => setShowAddItemForm((v) => !v)}
+                        className="border border-[#4338CA]/30 text-[#4338CA] hover:bg-indigo-50 px-3 py-1.5 rounded-lg font-semibold inline-flex items-center gap-1"
+                      >
+                        <Plus className="w-3.5 h-3.5" /> Tambah Item
+                      </button>
+                      <button
+                        onClick={handleDownloadItemsTemplate}
                         className="border border-slate-200 hover:bg-slate-50 px-3 py-1.5 rounded-lg font-medium"
                       >
                         Unduh template Excel
@@ -3569,30 +3685,30 @@ export default function MonitoringNufrepApp() {
                         <input
                           type="file"
                           accept=".xlsx,.xls,.csv"
-                          onChange={handleImportHpsExcel}
+                          onChange={handleImportItemsExcel}
                           className="hidden"
                         />
                       </label>
                       <button
-                        onClick={() => setEditingHps(!editingHps)}
+                        onClick={() => setEditingItems(!editingItems)}
                         className="bg-[#4338CA] hover:bg-indigo-800 text-white px-3.5 py-1.5 rounded-lg font-semibold flex items-center gap-1"
                       >
-                        {editingHps ? (
+                        {editingItems ? (
                           <>
                             <Save className="w-3.5 h-3.5" /> Selesai Edit
                           </>
                         ) : (
                           <>
-                            <Edit3 className="w-3.5 h-3.5" /> Edit volume & harga
+                            <Edit3 className="w-3.5 h-3.5" /> Edit item & nilai
                           </>
                         )}
                       </button>
-                      {filledHpsCount > 0 && (
+                      {filledItemsCount > 0 && (
                         <button
                           onClick={() => {
                             if (
                               !confirm(
-                                "Hapus/reset seluruh volume & harga satuan item kontrak menjadi 0?"
+                                "Hapus/reset seluruh volume & harga satuan item pekerjaan menjadi 0?"
                               )
                             )
                               return;
@@ -3604,24 +3720,185 @@ export default function MonitoringNufrepApp() {
                                 unitPrice: 0,
                               })),
                               logs: addLog(
-                                "mereset seluruh volume & harga satuan kontrak (BOQ)",
+                                "mereset seluruh volume & harga satuan item pekerjaan",
                                 prev
                               ),
                             }));
                           }}
                           className="border border-rose-200 hover:bg-rose-50 text-rose-600 px-3 py-1.5 rounded-lg font-semibold inline-flex items-center gap-1"
                         >
-                          <Trash2 className="w-3.5 h-3.5" /> Reset BOQ
+                          <Trash2 className="w-3.5 h-3.5" /> Reset Nilai
                         </button>
                       )}
                     </div>
                   </div>
 
+                  {showAddItemForm && (
+                    <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 grid grid-cols-1 md:grid-cols-6 gap-2.5 text-xs items-end">
+                      <div>
+                        <label className="block font-semibold mb-1">Bagian</label>
+                        <select
+                          value={newItemDraft.segmentCode}
+                          onChange={(e) =>
+                            setNewItemDraft({
+                              ...newItemDraft,
+                              segmentCode: e.target.value,
+                            })
+                          }
+                          className="w-full bg-white border border-slate-300 rounded-lg p-2"
+                        >
+                          {SEGMENTS.map((s) => (
+                            <option key={s.code} value={s.code}>
+                              {s.code}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block font-semibold mb-1">Kode</label>
+                        <input
+                          type="text"
+                          placeholder="C.1.9"
+                          value={newItemDraft.code}
+                          onChange={(e) =>
+                            setNewItemDraft({ ...newItemDraft, code: e.target.value })
+                          }
+                          className="w-full bg-white border border-slate-300 rounded-lg p-2 font-mono"
+                        />
+                      </div>
+                      <div className="md:col-span-2">
+                        <label className="block font-semibold mb-1">
+                          Uraian Pekerjaan
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="Uraian item addendum..."
+                          value={newItemDraft.description}
+                          onChange={(e) =>
+                            setNewItemDraft({
+                              ...newItemDraft,
+                              description: e.target.value,
+                            })
+                          }
+                          className="w-full bg-white border border-slate-300 rounded-lg p-2"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold mb-1">Satuan</label>
+                        <input
+                          type="text"
+                          value={newItemDraft.unit}
+                          onChange={(e) =>
+                            setNewItemDraft({ ...newItemDraft, unit: e.target.value })
+                          }
+                          className="w-full bg-white border border-slate-300 rounded-lg p-2"
+                        />
+                      </div>
+                      <div className="flex gap-1.5">
+                        <button
+                          onClick={() => {
+                            const cleanCode = newItemDraft.code.trim();
+                            const cleanDesc = newItemDraft.description.trim();
+                            const cleanVol = Number(newItemDraft.volume) || 0;
+                            const cleanPrice = Number(newItemDraft.unitPrice) || 0;
+
+                            if (!cleanCode || !cleanDesc) {
+                              alert("Isi kode dan uraian pekerjaan terlebih dahulu.");
+                              return;
+                            }
+
+                            const isDuplicate = state.hpsItems.some(
+                              (it) =>
+                                it.code.trim().toLowerCase() ===
+                                cleanCode.toLowerCase()
+                            );
+                            if (isDuplicate) {
+                              alert(
+                                `Kode item "${cleanCode}" sudah ada. Gunakan kode berbeda (mis. ${cleanCode}.1 atau tambahkan penanda addendum) agar bobot tidak bentrok.`
+                              );
+                              return;
+                            }
+
+                            if (cleanVol < 0 || cleanPrice < 0) {
+                              alert(
+                                "Volume dan harga satuan tidak boleh bernilai negatif."
+                              );
+                              return;
+                            }
+
+                            const created = {
+                              id: `item-${Date.now()}`,
+                              segmentCode: newItemDraft.segmentCode,
+                              code: cleanCode,
+                              description: cleanDesc,
+                              unit: newItemDraft.unit.trim() || "Ls",
+                              volume: cleanVol,
+                              unitPrice: cleanPrice,
+                            };
+                            saveState((prev) => ({
+                              ...prev,
+                              hpsItems: [...prev.hpsItems, created],
+                              logs: addLog(
+                                `menambahkan item pekerjaan ${created.code}`,
+                                prev
+                              ),
+                            }));
+                            setNewItemDraft({
+                              segmentCode: newItemDraft.segmentCode,
+                              code: "",
+                              description: "",
+                              unit: "m3",
+                              volume: 0,
+                              unitPrice: 0,
+                            });
+                            setShowAddItemForm(false);
+                          }}
+                          className="flex-1 bg-[#4338CA] text-white font-semibold rounded-lg px-3 py-2"
+                        >
+                          Simpan
+                        </button>
+                      </div>
+                      <div>
+                        <label className="block font-semibold mb-1">Volume</label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          value={newItemDraft.volume || ""}
+                          onChange={(e) =>
+                            setNewItemDraft({
+                              ...newItemDraft,
+                              volume: Number(e.target.value) || 0,
+                            })
+                          }
+                          className="w-full bg-white border border-slate-300 rounded-lg p-2 text-right"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold mb-1">
+                          Harga Satuan (Rp)
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          value={newItemDraft.unitPrice || ""}
+                          onChange={(e) =>
+                            setNewItemDraft({
+                              ...newItemDraft,
+                              unitPrice: Number(e.target.value) || 0,
+                            })
+                          }
+                          className="w-full bg-white border border-slate-300 rounded-lg p-2 text-right"
+                        />
+                      </div>
+                    </div>
+                  )}
+
                   <input
                     type="text"
                     placeholder="Cari kode atau uraian..."
-                    value={hpsSearch}
-                    onChange={(e) => setHpsSearch(e.target.value)}
+                    value={itemSearch}
+                    onChange={(e) => setItemSearch(e.target.value)}
                     className="w-full max-w-sm border border-slate-300 rounded-lg px-3 py-2 text-xs"
                   />
 
@@ -3632,7 +3909,7 @@ export default function MonitoringNufrepApp() {
                           <th className="p-2.5">Kode</th>
                           <th className="p-2.5">Uraian Pekerjaan</th>
                           <th className="p-2.5">Sat</th>
-                          <th className="p-2.5 text-right">Vol. Kontrak</th>
+                          <th className="p-2.5 text-right">Volume</th>
                           <th className="p-2.5 text-right">Harga Satuan (Rp)</th>
                           <th className="p-2.5 text-right">Jumlah (Rp)</th>
                           <th className="p-2.5 text-center">Aksi</th>
@@ -3642,11 +3919,13 @@ export default function MonitoringNufrepApp() {
                         {state.hpsItems
                           .filter(
                             (it) =>
-                              !hpsSearch.trim() ||
-                              it.code.toLowerCase().includes(hpsSearch.toLowerCase()) ||
+                              !itemSearch.trim() ||
+                              it.code
+                                .toLowerCase()
+                                .includes(itemSearch.toLowerCase()) ||
                               it.description
                                 .toLowerCase()
-                                .includes(hpsSearch.toLowerCase())
+                                .includes(itemSearch.toLowerCase())
                           )
                           .map((it) => {
                             const hasValues = it.volume > 0 || it.unitPrice > 0;
@@ -3656,12 +3935,69 @@ export default function MonitoringNufrepApp() {
                                 className="border-b border-slate-100 hover:bg-slate-50"
                               >
                                 <td className="p-2.5 font-mono font-semibold">
-                                  {it.code}
+                                  {editingItems ? (
+                                    <input
+                                      type="text"
+                                      value={it.code}
+                                      onChange={(e) => {
+                                        const c = e.target.value;
+                                        saveState((prev) => ({
+                                          ...prev,
+                                          hpsItems: prev.hpsItems.map((x) =>
+                                            x.id === it.id ? { ...x, code: c } : x
+                                          ),
+                                        }));
+                                      }}
+                                      className="w-20 border border-slate-300 rounded px-2 py-1 font-mono"
+                                    />
+                                  ) : (
+                                    it.code
+                                  )}
                                 </td>
-                                <td className="p-2.5">{it.description}</td>
-                                <td className="p-2.5">{it.unit}</td>
+                                <td className="p-2.5">
+                                  {editingItems ? (
+                                    <input
+                                      type="text"
+                                      value={it.description}
+                                      onChange={(e) => {
+                                        const desc = e.target.value;
+                                        saveState((prev) => ({
+                                          ...prev,
+                                          hpsItems: prev.hpsItems.map((x) =>
+                                            x.id === it.id
+                                              ? { ...x, description: desc }
+                                              : x
+                                          ),
+                                        }));
+                                      }}
+                                      className="w-full min-w-[260px] border border-slate-300 rounded px-2 py-1"
+                                    />
+                                  ) : (
+                                    it.description
+                                  )}
+                                </td>
+                                <td className="p-2.5">
+                                  {editingItems ? (
+                                    <input
+                                      type="text"
+                                      value={it.unit}
+                                      onChange={(e) => {
+                                        const u = e.target.value;
+                                        saveState((prev) => ({
+                                          ...prev,
+                                          hpsItems: prev.hpsItems.map((x) =>
+                                            x.id === it.id ? { ...x, unit: u } : x
+                                          ),
+                                        }));
+                                      }}
+                                      className="w-16 border border-slate-300 rounded px-2 py-1"
+                                    />
+                                  ) : (
+                                    it.unit
+                                  )}
+                                </td>
                                 <td className="p-2.5 text-right">
-                                  {editingHps ? (
+                                  {editingItems ? (
                                     <input
                                       type="number"
                                       step="0.01"
@@ -3682,7 +4018,7 @@ export default function MonitoringNufrepApp() {
                                   )}
                                 </td>
                                 <td className="p-2.5 text-right">
-                                  {editingHps ? (
+                                  {editingItems ? (
                                     <input
                                       type="number"
                                       value={it.unitPrice || ""}
@@ -3706,7 +4042,7 @@ export default function MonitoringNufrepApp() {
                                 </td>
                                 <td className="p-2.5 text-center whitespace-nowrap">
                                   <button
-                                    onClick={() => setEditingHps(true)}
+                                    onClick={() => setEditingItems(true)}
                                     className="border border-slate-200 hover:bg-white text-slate-700 px-2 py-1 rounded font-medium inline-flex items-center gap-1 mr-1"
                                   >
                                     <Edit3 className="w-3 h-3" /> Edit
@@ -3722,16 +4058,32 @@ export default function MonitoringNufrepApp() {
                                               : x
                                           ),
                                           logs: addLog(
-                                            `menghapus volume & harga item kontrak ${it.code}`,
+                                            `menghapus volume & harga item pekerjaan ${it.code}`,
                                             prev
                                           ),
                                         }));
                                       }}
-                                      className="border border-rose-200 hover:bg-rose-50 text-rose-600 px-2 py-1 rounded font-medium inline-flex items-center gap-1"
+                                      className="border border-rose-200 hover:bg-rose-50 text-rose-600 px-2 py-1 rounded font-medium inline-flex items-center gap-1 mr-1"
                                     >
-                                      <Trash2 className="w-3 h-3" /> Hapus
+                                      Reset
                                     </button>
                                   )}
+                                  <button
+                                    onClick={() => {
+                                      if (!confirm(`Hapus item ${it.code}?`)) return;
+                                      saveState((prev) => ({
+                                        ...prev,
+                                        hpsItems: prev.hpsItems.filter((x) => x.id !== it.id),
+                                        logs: addLog(
+                                          `menghapus item pekerjaan ${it.code}`,
+                                          prev
+                                        ),
+                                      }));
+                                    }}
+                                    className="border border-rose-200 hover:bg-rose-50 text-rose-600 px-2 py-1 rounded font-medium inline-flex items-center gap-1"
+                                  >
+                                    <Trash2 className="w-3 h-3" /> Hapus
+                                  </button>
                                 </td>
                               </tr>
                             );
